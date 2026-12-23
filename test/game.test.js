@@ -1,0 +1,187 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMatch, act, tick, removePlayer, view, RuleError } from '../shared/game.js';
+import { FACES } from '../shared/config.js';
+
+const PEOPLE = [{ id: 'a', name: 'Ada' }, { id: 'b', name: 'Bo' }, { id: 'c', name: 'Cy' }];
+
+// A match whose first cubes show the given faces. Player a sets the Goal.
+function match(n, faces, opts) {
+  const g = createMatch(PEOPLE.slice(0, n), { rounds: 2, ...opts }, 0, () => 0);
+  faces.forEach((f, i) => { g.cubes[i].face = f; });
+  return g;
+}
+const go = (g, id, type, rest = {}, now = 0) => act(g, id, { type, ...rest }, now, () => 0);
+const refused = (fn, pattern) => assert.throws(fn, (e) => e instanceof RuleError && pattern.test(e.message));
+const score = (g) => Object.fromEntries(g.players.map((p) => [p.id, p.score]));
+const paper = (solution, goal) => ({ solution, goal });
+
+// Goal: 7 (cube 0). Cubes 1-3 make 5 + 2. Cubes 4-6 make 9 − 2.
+const FACES_7 = ['7', '5', '+', '2', '9', '−', '2'];
+const setGoal = (n) => {
+  const g = match(n, FACES_7);
+  go(g, 'a', 'goal', { cubes: [0] });
+  return g;
+};
+
+test('24 cubes, six per color, showing faces of their color', () => {
+  const g = createMatch(PEOPLE);
+  assert.equal(g.cubes.length, 24);
+  for (const color of Object.keys(FACES)) {
+    assert.equal(FACES[color].length, 6);
+    const mine = g.cubes.filter((c) => c.color === color);
+    assert.equal(mine.length, 6);
+    assert.ok(mine.every((c) => FACES[color].includes(c.face)));
+  }
+});
+
+test('turn order, ownership and stale cubes are enforced', () => {
+  const g = setGoal(3);
+  refused(() => go(g, 'a', 'move', { cube: 1, to: 'required' }), /not your turn/);
+  refused(() => go(g, 'b', 'move', { cube: 0, to: 'required' }), /not in Resources/);
+  refused(() => go(g, 'b', 'move', { cube: 1, to: 'goal' }), /Choose/);
+  go(g, 'b', 'move', { cube: 1, to: 'required' });
+  assert.deepEqual(g.required, [1]);
+  assert.equal(g.players[g.turn].id, 'c');
+});
+
+test('illegal Goals are refused and change nothing', () => {
+  const g = match(2, ['7', '+', '7', '7']);
+  refused(() => go(g, 'a', 'goal', { cubes: [0, 1] }), /not a legal Goal/);
+  refused(() => go(g, 'a', 'goal', { cubes: [0, 2, 3] }), /2 digits/);
+  refused(() => go(g, 'a', 'goal', { cubes: [0, 1], bonus: 5 }), /legal/);
+  refused(() => go(g, 'a', 'goal', { cubes: [0, 0] }), /not valid/);
+  assert.equal(g.resources.length, 24);
+  assert.equal(g.phase, 'goal');
+});
+
+test('bonus moves are for players who are not leading alone', () => {
+  const g = setGoal(2);
+  g.players[1].score = 5;
+  refused(() => go(g, 'b', 'move', { bonus: 9, cube: 1, to: 'required' }), /leader/);
+  g.players[0].score = 5;
+  go(g, 'b', 'move', { bonus: 9, cube: 1, to: 'required' });
+  assert.deepEqual([g.forbidden, g.required], [[9], [1]]);
+});
+
+test('Now: Challenger 6, joining third party 4, Mover 2', () => {
+  const g = setGoal(3);
+  go(g, 'b', 'move', { cube: 1, to: 'required' });
+  go(g, 'c', 'move', { cube: 2, to: 'permitted' });
+  refused(() => go(g, 'c', 'challenge', { kind: 'now' }), /own move/);
+  go(g, 'a', 'challenge', { kind: 'now' });
+  refused(() => go(g, 'c', 'submit', paper([1, 2, 3], [0])), /may not/);
+  refused(() => go(g, 'a', 'submit', { pass: true }), /must write/);
+  go(g, 'a', 'submit', paper([1, 2, 3], [0]));
+  assert.deepEqual(view(g, 'b').writing.papers, {});
+  go(g, 'b', 'submit', paper([1, 2, 3], [0]));
+  assert.equal(g.phase, 'result');
+  assert.deepEqual(score(g), { a: 6, b: 4, c: 2 });
+});
+
+test('Now: two cubes from Resources is too many; the Mover and passer win', () => {
+  const g = setGoal(3);
+  go(g, 'b', 'move', { cube: 1, to: 'required' });
+  go(g, 'a', 'challenge', { kind: 'now' });
+  go(g, 'a', 'submit', paper([1, 2, 3], [0]));
+  go(g, 'c', 'submit', { pass: true });
+  assert.match(g.writing.verdicts.a.reason, /only one cube/);
+  assert.deepEqual(score(g), { a: 2, b: 6, c: 6 });
+});
+
+test('Impossible: Mover proves it, third party on either side', () => {
+  for (const [third, expected] of [
+    [{ pass: true }, { a: 6, b: 2, c: 2 }],
+    [paper([4, 5, 6], [0]), { a: 6, b: 2, c: 6 }],
+    [paper([4, 2, 6], [0]), { a: 6, b: 2, c: 2 }],
+  ]) {
+    const g = setGoal(3);
+    go(g, 'b', 'challenge', { kind: 'impossible' });
+    go(g, 'a', 'submit', paper([1, 2, 3], [0]));
+    go(g, 'c', 'submit', third);
+    assert.deepEqual(score(g), expected);
+  }
+});
+
+test('Impossible: Challenger is right when nobody writes a Solution in time', () => {
+  const g = setGoal(3);
+  go(g, 'b', 'challenge', { kind: 'impossible' });
+  assert.equal(tick(g, 119_000), false);
+  assert.equal(tick(g, 120_000), true);
+  assert.deepEqual(score(g), { a: 2, b: 6, c: 4 });
+});
+
+test('the writer chooses how an ambiguous Goal is grouped', () => {
+  const g = match(2, ['3', '×', '2', '+', '1', '4', '+', '5']); // 3×2+1 is 7 or 9
+  go(g, 'a', 'goal', { cubes: [0, 1, 2, 3, 4] });
+  go(g, 'b', 'challenge', { kind: 'impossible' });
+  go(g, 'a', 'submit', paper([5, 6, 7], [0, 1, '(', 2, 3, 4, ')']));
+  assert.equal(g.writing.verdicts.a.correct, true);
+});
+
+test('last cube: not Forbidden, everyone writes, Impossible only in the first minute', () => {
+  const nearEnd = () => {
+    const g = setGoal(3);
+    g.resources = [3];
+    g.permitted = [1, 2];
+    refused(() => go(g, 'c', 'challenge', { kind: 'now' }), /at least two/);
+    refused(() => go(g, 'b', 'move', { cube: 3, to: 'forbidden' }), /last cube/);
+    go(g, 'b', 'move', { cube: 3, to: 'required' });
+    return g;
+  };
+  let g = nearEnd();
+  refused(() => go(g, 'a', 'challenge', { kind: 'impossible' }, 61_000), /too late/);
+  go(g, 'a', 'submit', paper([1, 2, 3], [0]));
+  go(g, 'b', 'submit', paper([1, 2, 3], [0]));
+  go(g, 'c', 'submit', paper([1, 3], [0]));
+  assert.deepEqual(score(g), { a: 4, b: 4, c: 2 });
+
+  g = nearEnd();
+  go(g, 'b', 'submit', paper([1, 2, 3], [0]));
+  go(g, 'a', 'challenge', { kind: 'impossible' }, 30_000);
+  go(g, 'c', 'submit', { pass: true }, 31_000);
+  assert.deepEqual(score(g), { a: 2, b: 6, c: 2 });
+});
+
+test('no Goal: void if all agree, otherwise a dissenter can prove a Goal', () => {
+  let g = match(2, FACES_7);
+  go(g, 'a', 'noGoal');
+  go(g, 'b', 'vote', { agree: true });
+  assert.deepEqual([g.phase, score(g)], ['result', { a: 0, b: 0 }]);
+  g = match(3, FACES_7);
+  go(g, 'a', 'noGoal');
+  go(g, 'b', 'vote', { agree: false });
+  go(g, 'c', 'vote', { agree: true });
+  go(g, 'b', 'submit', paper([1, 2, 3], [0]));
+  assert.deepEqual(score(g), { a: 2, b: 4, c: 2 });
+});
+
+test('running out of time costs a point, then the shake', () => {
+  const g = setGoal(2);
+  assert.ok(tick(g, 120_000));
+  assert.equal(score(g).b, -1);
+  assert.equal(tick(g, 150_000), false);
+  assert.ok(tick(g, 180_000));
+  assert.deepEqual([g.phase, score(g)], ['result', { a: 4, b: -1 }]);
+});
+
+test('the match ends after every player has set the agreed number of Goals', () => {
+  const g = match(2, FACES_7, { rounds: 2 });
+  const setters = [];
+  while (g.phase !== 'over') {
+    const setter = g.players[g.setter].id;
+    setters.push(setter);
+    go(g, setter, 'noGoal');
+    go(g, setter === 'a' ? 'b' : 'a', 'vote', { agree: true });
+    if (g.phase === 'result') for (const id of ['a', 'b']) go(g, id, 'ready');
+  }
+  assert.deepEqual(setters, ['a', 'b', 'a', 'b']);
+});
+
+test('leaving: three players carry on, two players finish', () => {
+  const g = setGoal(3);
+  removePlayer(g, 'a', 0, () => 0);
+  assert.deepEqual([g.phase, g.shake, g.players[g.setter].id], ['goal', 1, 'b']);
+  removePlayer(g, 'c', 0);
+  assert.equal(g.phase, 'over');
+});

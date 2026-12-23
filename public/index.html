@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equations</title>
+<meta name="description" content="Play the Academic Games game of Equations online with one or two other people.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<main id="app"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="announce" class="sr-only" role="log" aria-live="polite"></div>
+<dialog id="rules" aria-labelledby="rules-title">
+  <form method="dialog"><button class="btn quiet">Close</button></form>
+  <h2 id="rules-title">How to play</h2>
+  <p>One player sets a Goal. Everyone then decides which of the remaining cubes must, may or may not be used to build a Solution equal to it.</p>
+  <h3>Setting the Goal</h3>
+  <p>All 24 cubes are rolled into Resources. The Goal-setter uses one to six of them to make a Goal, with numbers of one or two digits. If you think no Goal can work, declare “no Goal”.</p>
+  <h3>Your turn</h3>
+  <p>Move one cube from Resources to a section of the mat:</p>
+  <ul>
+    <li><b>Required</b>: the Solution must use it.</li>
+    <li><b>Permitted</b>: the Solution may use it.</li>
+    <li><b>Forbidden</b>: the Solution cannot use it.</li>
+  </ul>
+  <p>Unless you are alone in the lead, you can make a bonus move: send one cube to Forbidden first, then move another anywhere.</p>
+  <h3>Challenging</h3>
+  <p>You can challenge the player who moved last at any time, even when it is not your turn.</p>
+  <ul>
+    <li><b>Now</b>: you can write a Solution using the mat and at most one more cube from Resources. You have to prove it.</li>
+    <li><b>Impossible</b>: no Solution can be built, even with everything left in Resources. The player who moved has to prove you wrong.</li>
+  </ul>
+  <p>With three players, the third can write an Equation too, or side against the writer. If the last cube is played, everyone writes.</p>
+  <h3>Writing a Solution</h3>
+  <ul>
+    <li>Use at least two cubes. Numbers have one digit.</li>
+    <li>There is no built-in order of operations. If grouping changes the answer, add parentheses. They are free.</li>
+    <li>^ raises to a power. √ is a square root, or put a number before it for another root: 3√8 is 2.</li>
+    <li>+ and − only add and subtract, so −8 cannot start an expression.</li>
+  </ul>
+  <h3>Points</h3>
+  <p>Challenger or Mover who is right: 6. Third player who is right: 6 when siding with the Mover, 4 with the Challenger. Correct Equation after the last cube: 4. Wrong: 2. Running out of time costs 1.</p>
+</dialog>
+</body>
+</html>
