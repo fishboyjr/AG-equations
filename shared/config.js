@@ -23,6 +23,8 @@ export const MAX_SOLUTION_DIGITS = 1;
 
 // Seconds (section XI-A).
 export const TIME = {
+  roll: 60, // looking over the cubes, added to the first variation pick
+  vary: 15,
   goal: 120,
   firstTurn: 120, // the player after the Goal-setter
   turn: 60,

@@ -19,6 +19,7 @@ To put it online, run the included `Dockerfile` on any host that supports WebSoc
 | Path | What it does |
 | --- | --- |
 | `shared/config.js` | Cube faces, time limits and points. Rule revisions start here. |
+| `shared/variations.js` | Divisions and their Adventurous variations. The yearly odd/even lists change here. |
 | `shared/expr.js` | Evaluates expressions exactly, under every possible grouping |
 | `shared/equation.js` | Checks a written Equation against the mat |
 | `shared/game.js` | The match as a state machine, with no I/O |
@@ -29,13 +30,14 @@ A computer opponent can be added as another seat: read `view(match, id)`, then c
 
 ## Rules
 
-Follows the [AGLOA Tournament Rules 2026-27](https://agloa.org/wp-content/uploads/EquationsRules2627.pdf) for the game without variations. The server judges Equations, so there is no checking phase between players.
+Follows the [AGLOA Tournament Rules 2026-27](https://agloa.org/wp-content/uploads/EquationsRules2627.pdf). Whoever starts a table picks the division: Basic (no variations), Elementary, Middle, Junior or Senior. The server judges Equations, so there is no checking phase between players.
 
 Differences from tournament play:
 
 - A match is a set number of Goals per player, not a 30-minute round.
-- Illegal moves, Goals and challenges are refused instead of penalized.
+- Illegal moves, variations and challenges are refused instead of penalized. So are Goals that no variation in play could make legal.
 - The Goal-setter cannot group cubes with spaces, so any grouping of a Goal is allowed.
-- Fractions, negative numbers and irrational roots are allowed, as in the older divisions. The Elementary whole-number rule for powers and roots is not applied.
+- Basic allows fractions, negative numbers and irrational roots. Elementary applies its whole-number rule for powers and roots.
+- The Junior and Senior ban on some number-of-factors Goals is not enforced.
 
-Not built yet: Adventurous variations (section XIII) and computer opponents.
+Not built yet: the Senior Imaginary variation, the even-year variations (Average, Smallest Prime, Percent, Decimal Point), and computer opponents.

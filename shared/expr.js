@@ -3,14 +3,20 @@
 // Equations has no default order of operations: a checker may group an
 // ungrouped expression any way they like. So evaluate() returns the value of
 // *every* legal grouping, and the caller decides what ambiguity means.
-// The one default is that √ applies only to the numeral right behind it. That
-// binds what players write, but not how an ungrouped Goal may be interpreted.
+// The defaults are that √ and the number-of-factors × apply only to the numeral
+// right behind them, and ! and color exponents only to the numeral right in
+// front. When defaults collide, as in √9!, both readings count. Defaults bind
+// what players write, but not how an ungrouped Goal may be interpreted.
+//
+// Symbols are strings, or { v, exp } for a cube worth something other than its
+// face: v is a value, and exp marks a color exponent.
 //
 // Values are exact fractions where possible ({n, d} BigInts), and floats ({f})
 // once an irrational root appears, so √2 × √2 still equals 2.
 
-export const OPERATORS = new Set(['+', '−', '×', '÷', '^', '√']);
-export const isDigit = (s) => typeof s === 'string' && /^[0-9]$/.test(s);
+export const OPERATORS = new Set(['+', '−', '×', '÷', '^', '√', 'rem', 'log', 'lcm', 'gcf']);
+const DIGITS = '0123456789TE'; // T and E are ten and eleven in bases above ten
+export const isDigit = (s) => typeof s === 'string' && s.length === 1 && DIGITS.includes(s);
 
 const MAX_BITS = 1024;
 const MAX_WORK = 5000;
@@ -22,13 +28,12 @@ class TooComplex extends Error {}
 const abs = (x) => (x < 0n ? -x : x);
 const bits = (x) => abs(x).toString(2).length;
 
-function frac(n, d = 1n) {
+export function frac(n, d = 1n) {
   if (d === 0n) throw new Undefined();
   if (d < 0n) [n, d] = [-n, -d];
-  let [a, b] = [abs(n), d];
-  while (b) [a, b] = [b, a % b];
-  n /= a;
-  d /= a;
+  const shared = gcd(abs(n), d);
+  n /= shared;
+  d /= shared;
   if (bits(n) > MAX_BITS || bits(d) > MAX_BITS) throw new TooComplex();
   return { n, d };
 }
@@ -58,6 +63,56 @@ function exactRoot(x, q) {
     r = next;
   }
   return r ** q === x ? r : null;
+}
+
+const isInt = (v) => !('f' in v) && v.d === 1n;
+const isWhole = (v) => isInt(v) && v.n >= 0n;
+const isCounting = (v) => isInt(v) && v.n > 0n;
+const define = (ok) => {
+  if (!ok) throw new Undefined();
+};
+
+function factorial(v) {
+  define(isWhole(v));
+  if (v.n > 170n) throw new TooComplex();
+  let out = 1n;
+  for (let i = 2n; i <= v.n; i++) out *= i;
+  return frac(out);
+}
+
+function factorCount(v, limit) {
+  define(isCounting(v) && Number(v.n) <= limit);
+  if (v.n > 10n ** 12n) throw new TooComplex();
+  let n = Number(v.n);
+  let count = 1;
+  for (let p = 2; p * p <= n; p++) {
+    let power = 1;
+    while (n % p === 0) {
+      n /= p;
+      power++;
+    }
+    count *= power;
+  }
+  return frac(BigInt(n > 1 ? count * 2 : count));
+}
+
+function gcd(a, b) {
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
+
+function logarithm(a, b) {
+  define(toNumber(a) > 0 && toNumber(b) > 0 && !sameValue(b, frac(1n)));
+  const x = Math.log(toNumber(a)) / Math.log(toNumber(b));
+  // Report it exactly when it is a simple fraction.
+  for (let d = 1; d <= 12; d++) {
+    const n = Math.round(x * d);
+    if (Math.abs(x * d - n) > 1e-9 || Math.abs(n) > 1000) continue;
+    const guess = frac(BigInt(n), BigInt(d));
+    const check = power(b, guess);
+    if (!('f' in check) && !('f' in a) && sameValue(check, a)) return guess;
+  }
+  return float(x);
 }
 
 function power(base, exp) {
@@ -93,12 +148,28 @@ function power(base, exp) {
   return float(negative && p % 2n !== 0n ? -size : size);
 }
 
-function apply(op, a, b) {
-  if (op === '^') return power(a, b);
-  if (op === '√') {
-    // a√b is the a-th root of b.
-    if (isZero(a)) throw new Undefined();
-    return power(b, apply('÷', frac(1n), a));
+function apply(op, a, b, wholePowers) {
+  switch (op) {
+    case '^':
+      define(!wholePowers || (isWhole(a) && isWhole(b)));
+      return power(a, b);
+    case '√': { // a√b is the a-th root of b
+      define(!isZero(a) && (!wholePowers || (isCounting(a) && isWhole(b))));
+      const root = power(b, apply('÷', frac(1n), a));
+      define(!wholePowers || isWhole(root));
+      return root;
+    }
+    case 'rem':
+      define(isCounting(a) && isCounting(b) && a.n <= 1000n);
+      return frac(a.n % b.n);
+    case 'lcm':
+      define(isCounting(a) && isCounting(b));
+      return frac((a.n * b.n) / gcd(a.n, b.n));
+    case 'gcf':
+      define(isWhole(a) && isWhole(b) && a.n + b.n > 0n);
+      return frac(gcd(a.n, b.n));
+    case 'log': return logarithm(a, b);
+    default:
   }
   if (op === '÷' && isZero(b)) throw new Undefined();
   if ('f' in a || 'f' in b) {
@@ -115,39 +186,51 @@ function apply(op, a, b) {
 
 const key = (v) => ('f' in v ? `~${v.f.toPrecision(11)}` : `${v.n}/${v.d}`);
 
-// Join neighbouring digits into numerals. Returns null if one is too long.
-function lex(symbols, maxDigits) {
-  const out = [];
-  let digits = 0;
-  for (const s of symbols) {
-    if (isDigit(s)) {
-      if (digits > 0) {
-        if (++digits > maxDigits) return null;
-        out[out.length - 1].num += s;
-      } else {
-        digits = 1;
-        out.push({ num: s });
+// Join neighbouring digits, and any decimal point, into numerals.
+function lex(symbols, maxDigits, base) {
+  const toks = [];
+  for (let i = 0; i < symbols.length; i++) {
+    const s = symbols[i];
+    if (isDigit(s) || s === '.') {
+      let whole = 0n;
+      let digits = 0;
+      let places = null;
+      for (; isDigit(symbols[i]) || symbols[i] === '.'; i++) {
+        if (symbols[i] === '.') {
+          if (places !== null) return { error: 'A number can have only one decimal point.' };
+          places = 0;
+          continue;
+        }
+        const d = DIGITS.indexOf(symbols[i]);
+        if (d >= base) return { error: `${symbols[i]} is not a digit in base ${base}.` };
+        whole = whole * BigInt(base) + BigInt(d);
+        digits++;
+        if (places !== null) places++;
       }
-    } else {
-      digits = 0;
-      if (!OPERATORS.has(s) && s !== '(' && s !== ')') return null;
-      out.push({ sym: s });
-    }
+      i--;
+      const limit = places === null ? maxDigits : 3;
+      if (!digits) return { error: 'A decimal point needs a digit.' };
+      if (digits > limit) return { error: limit === 1 ? 'Numerals here can have only one digit.' : `Numerals can have at most ${limit} digits.` };
+      toks.push({ num: frac(whole, BigInt(base) ** BigInt(places ?? 0)) });
+    } else if (typeof s === 'object') toks.push(s.exp ? { exp: s.v } : { num: s.v });
+    else if (OPERATORS.has(s) || ['(', ')', '!'].includes(s)) toks.push({ sym: s });
+    else return { error: 'It uses an unknown symbol.' };
   }
-  return out;
+  return { toks };
 }
 
 /**
- * symbols: array of digits, operators and parentheses.
- * Returns { ok: false, error } if it is not a legal expression, otherwise
+ * Returns { ok: false, error } if symbols are not a legal expression, otherwise
  * { ok: true, values, undefinedGrouping } with one entry per distinct value.
  */
-export function evaluate(symbols, { maxDigits = 1, anyInterpretation = false } = {}) {
+export function evaluate(symbols, {
+  maxDigits = 1, anyInterpretation = false, base = 10, factorsUpTo = 0, wholePowers = false,
+} = {}) {
   const fail = (error) => ({ ok: false, error });
   if (!symbols.length) return fail('It is empty.');
   if (symbols.length > MAX_TOKENS) return fail('It is too long.');
-  const toks = lex(symbols, maxDigits);
-  if (!toks) return fail(maxDigits === 1 ? 'Numerals here can have only one digit.' : `Numerals can have at most ${maxDigits} digits.`);
+  const { toks, error } = lex(symbols, maxDigits, base);
+  if (error) return fail(error);
 
   const match = [];
   const stack = [];
@@ -160,67 +243,88 @@ export function evaluate(symbols, { maxDigits = 1, anyInterpretation = false } =
   }
   if (stack.length) return fail('The parentheses do not match.');
 
-  // Is toks[i..j] a numeral, a parenthesized group, or a root of one?
-  const isUnit = (i, j) => {
-    while (i < j && toks[i].sym === '√') i++;
-    return (i === j && !!toks[i].num) || match[i] === j;
-  };
-  const mayFollowRoot = (i, j) => anyInterpretation || isUnit(i, j);
-
   let work = 0;
-  const memo = new Map();
-  // Result for toks[i..j]: null if illegal, else { vals: Map, undef: boolean }.
-  function parse(i, j) {
-    if (i > j) return null;
-    const id = i * 128 + j;
-    if (memo.has(id)) return memo.get(id);
-    let res = null;
-    const add = (compute) => {
-      if (++work > MAX_WORK) throw new TooComplex();
-      try {
-        const v = compute();
-        res.vals.set(key(v), v);
-      } catch (e) {
-        if (!(e instanceof Undefined)) throw e;
-        res.undef = true;
-      }
+  const memoize = (fn) => {
+    const memo = new Map();
+    return (i, j) => {
+      const id = i * 128 + j;
+      if (!memo.has(id)) memo.set(id, fn(i, j));
+      return memo.get(id);
     };
-    const open = (...parts) => {
-      res ??= { vals: new Map(), undef: false };
-      if (parts.some((p) => p.undef)) res.undef = true;
-    };
-    if (i === j && toks[i].num) {
-      open();
-      add(() => frac(BigInt(toks[i].num)));
-    } else if (match[i] === j) {
-      res = parse(i + 1, j - 1);
-    } else {
-      if (toks[i].sym === '√' && mayFollowRoot(i + 1, j)) {
-        const arg = parse(i + 1, j);
-        if (arg) {
-          open(arg);
-          for (const v of arg.vals.values()) add(() => apply('√', frac(2n), v));
-        }
-      }
-      for (let k = i; k <= j; k++) {
-        if (match[k] !== undefined) {
-          k = match[k];
-          continue;
-        }
-        if (k === i || !OPERATORS.has(toks[k].sym)) continue;
-        if (toks[k].sym === '√' && !mayFollowRoot(k + 1, j)) continue;
-        const left = parse(i, k - 1);
-        const right = left && parse(k + 1, j);
-        if (!right) continue;
-        open(left, right);
-        for (const a of left.vals.values()) {
-          for (const b of right.vals.values()) add(() => apply(toks[k].sym, a, b));
+  };
+  const isPrefix = (i) => toks[i].sym === '√' || (factorsUpTo > 0 && toks[i].sym === '×');
+  const newResult = () => ({ vals: new Map(), undef: false });
+  // Fill res with fn of every combination of the parts' values.
+  function combine(res, parts, fn) {
+    if (parts.some((p) => p.undef)) res.undef = true;
+    const [first, second] = parts;
+    for (const a of first.vals.values()) {
+      for (const b of second ? second.vals.values() : [undefined]) {
+        if (++work > MAX_WORK) throw new TooComplex();
+        try {
+          const v = fn(a, b);
+          res.vals.set(key(v), v);
+        } catch (e) {
+          if (!(e instanceof Undefined)) throw e;
+          res.undef = true;
         }
       }
     }
-    memo.set(id, res);
     return res;
   }
+  const constant = (v) => ({ vals: new Map([[key(v), v]]), undef: false });
+
+  // A color exponent, perhaps with ! or in parentheses. Null if it is not one.
+  const exponent = memoize((i, j) => {
+    if (i > j) return null;
+    if (i === j) return toks[i].exp ? constant(toks[i].exp) : null;
+    if (match[i] === j) return exponent(i + 1, j - 1);
+    const inner = toks[j].sym === '!' && exponent(i, j - 1);
+    return inner ? combine(newResult(), [inner], factorial) : null;
+  });
+  // Is toks[i..j] one numeral or group, with nothing but defaults attached?
+  const isUnit = memoize((i, j) => {
+    if (i > j) return false;
+    if (i === j) return !!toks[i].num;
+    if (match[i] === j) return true;
+    if (isPrefix(i) && isUnit(i + 1, j)) return true;
+    if (toks[j].sym === '!' && isUnit(i, j - 1)) return true;
+    for (let s = i + 1; s <= j; s++) if (exponent(s, j) && isUnit(i, s - 1)) return true;
+    return false;
+  });
+  const reaches = (i, j) => anyInterpretation || isUnit(i, j);
+
+  // Every value of toks[i..j], or null if it is not an expression.
+  const parse = memoize((i, j) => {
+    if (i > j) return null;
+    if (i === j) return toks[i].num ? constant(toks[i].num) : null;
+    if (match[i] === j) return parse(i + 1, j - 1);
+    let res = null;
+    const add = (parts, fn) => {
+      if (parts.every(Boolean)) res = combine(res ?? newResult(), parts, fn);
+    };
+    if (isPrefix(i) && reaches(i + 1, j)) {
+      add([parse(i + 1, j)], toks[i].sym === '√'
+        ? (v) => apply('√', frac(2n), v, wholePowers)
+        : (v) => factorCount(v, factorsUpTo));
+    }
+    if (toks[j].sym === '!' && reaches(i, j - 1)) add([parse(i, j - 1)], factorial);
+    for (let k = i; k <= j; k++) {
+      if (k > i) {
+        const exp = exponent(k, j);
+        if (exp && reaches(i, k - 1)) add([parse(i, k - 1), exp], (a, b) => apply('^', a, b, wholePowers));
+      }
+      if (match[k] !== undefined) {
+        k = match[k];
+        continue;
+      }
+      const op = toks[k].sym;
+      if (k === i || !OPERATORS.has(op) || (op === '√' && !reaches(k + 1, j))) continue;
+      const left = parse(i, k - 1);
+      if (left) add([left, parse(k + 1, j)], (a, b) => apply(op, a, b, wholePowers));
+    }
+    return res;
+  });
 
   try {
     const res = parse(0, toks.length - 1);
@@ -249,4 +353,15 @@ export function formatValue(v) {
   const n = v.n.toString().replace('-', '−');
   if (n.length > 24) return 'a very large number';
   return v.d === 1n ? n : `${n}/${v.d}`;
+}
+
+/** Do a and b differ by a nonzero multiple of k? */
+export function differByMultiple(a, b, k) {
+  if (sameValue(a, b)) return false;
+  if (!('f' in a) && !('f' in b)) {
+    const diff = apply('−', a, b);
+    return diff.d === 1n && diff.n % BigInt(k) === 0n;
+  }
+  const steps = (toNumber(a) - toNumber(b)) / k;
+  return Math.abs(steps - Math.round(steps)) < 1e-9 && Math.round(steps) !== 0;
 }

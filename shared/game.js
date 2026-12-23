@@ -4,18 +4,20 @@
 import {
   COLORS, FACES, CUBES_PER_COLOR, MIN_PLAYERS, MAX_PLAYERS, TIME, POINTS,
 } from './config.js';
-import { goalProblem, judge, textOf } from './equation.js';
+import { goalProblem, judge, textOf, cleanToken, cubeOf } from './equation.js';
+import { DIVISIONS, describe, labelOf, variationProblem } from './variations.js';
 
 export class RuleError extends Error {}
 const must = (ok, message) => {
   if (!ok) throw new RuleError(message);
 };
 
-export function createMatch(players, { rounds = 2, timeScale = 1 } = {}, now = Date.now(), random = Math.random) {
+export function createMatch(players, { rounds = 2, timeScale = 1, division = 'basic' } = {}, now = Date.now(), random = Math.random) {
   must(players.length >= MIN_PLAYERS && players.length <= MAX_PLAYERS, `Equations needs ${MIN_PLAYERS} or ${MAX_PLAYERS} players.`);
   const g = {
     rev: 0,
     timeScale,
+    division,
     players: players.map(({ id, name }) => ({ id, name, score: 0 })),
     totalShakes: rounds * players.length,
     shake: 0,
@@ -35,6 +37,8 @@ function startShake(g, now, random) {
   g.permitted = [];
   g.required = [];
   g.goal = [];
+  g.goalTurns = {};
+  g.variations = [];
   g.turn = g.setter;
   g.lastMover = null;
   g.writing = null;
@@ -43,11 +47,41 @@ function startShake(g, now, random) {
   g.passes = 0;
   g.result = null;
   g.ready = [];
-  g.phase = 'goal';
   g.log = [];
+  say(g, `Shake ${g.shake}: ${g.players[g.setter].name} sets the Goal.`);
+  g.picks = pickOrder(g);
+  if (!g.picks.length) return startGoal(g, now);
+  g.phase = 'vary';
+  g.overtime = false;
+  g.turn = g.picks[0].player;
+  setClock(g, now, TIME.roll + TIME.vary);
+}
+
+function startGoal(g, now) {
+  g.phase = 'goal';
+  g.turn = g.setter;
   g.overtime = false;
   setClock(g, now, TIME.goal);
-  say(g, `Shake ${g.shake}: ${g.players[g.setter].name} sets the Goal.`);
+}
+
+// Everyone picks a variation, starting with the Goal-setter. With two players
+// the other one picks two. In Senior anyone may pick a second.
+function pickOrder(g) {
+  if (!DIVISIONS[g.division].choose.length) return [];
+  const n = g.players.length;
+  return Array.from({ length: n }, (_, i) => {
+    const player = (g.setter + i) % n;
+    const second = n === 2 && i === 1 ? [{ player, optional: false }]
+      : g.division === 'senior' ? [{ player, optional: true }] : [];
+    return [{ player, optional: false }, ...second];
+  }).flat();
+}
+
+function nextPick(g, now) {
+  if (!g.picks.length) return startGoal(g, now);
+  g.turn = g.picks[0].player;
+  g.overtime = false;
+  setClock(g, now, TIME.vary);
 }
 
 const setClock = (g, now, seconds) => {
@@ -72,10 +106,12 @@ function takeBonus(g, player, cube, spare) {
   g.forbidden.push(cube);
 }
 
-const isIds = (g, list, max) =>
-  Array.isArray(list) && list.length <= max && list.every((id) => Number.isInteger(id) && id >= 0 && id < g.cubes.length);
-const isTokens = (g, list) =>
-  Array.isArray(list) && list.length <= 100 && list.every((t) => t === '(' || t === ')' || isIds(g, [t], 1));
+function readTokens(g, list) {
+  must(Array.isArray(list) && list.length <= 100, 'That Equation is not valid.');
+  const tokens = list.map((t) => cleanToken(t, g.cubes.length));
+  must(!tokens.includes(undefined), 'That Equation is not valid.');
+  return tokens;
+}
 
 /** Apply one action. Throws RuleError, leaving the match untouched, if illegal. */
 export function act(g, playerId, action, now = Date.now(), random = Math.random) {
@@ -89,20 +125,48 @@ export function act(g, playerId, action, now = Date.now(), random = Math.random)
 }
 
 const ACTIONS = {
-  goal(g, me, { cubes, bonus = null }, now) {
+  vary(g, me, { variation, choice }, now) {
+    must(g.phase === 'vary' && g.players[g.turn] === me, 'It is not your turn to pick a variation.');
+    must(typeof variation === 'string' && DIVISIONS[g.division].choose.includes(variation), 'That variation is not played in this division.');
+    const { choices } = describe(variation, g.division);
+    must(!choices || choices.includes(choice), 'Choose a value for that variation.');
+    const pick = choices ? { id: variation, choice } : { id: variation };
+    const problem = variationProblem(g, variation, pick.choice);
+    must(!problem, problem);
+    g.variations.push(pick);
+    say(g, `${me.name} picked ${labelOf(pick, g.division)}.`);
+    g.picks.shift();
+    nextPick(g, now);
+  },
+
+  noMoreVariations(g, me, _action, now) {
+    must(g.phase === 'vary' && g.players[g.turn] === me && g.picks[0].optional, 'You must pick a variation.');
+    g.picks.shift();
+    nextPick(g, now);
+  },
+
+  // cubes holds ids, or tokens for cubes the setter has turned.
+  goal(g, me, { cubes: given, bonus = null }, now) {
     must(g.phase === 'goal' && g.players[g.turn] === me, 'It is not your turn to set the Goal.');
-    must(isIds(g, cubes, 24) && new Set(cubes).size === cubes.length, 'That Goal is not valid.');
+    const tokens = readTokens(g, given);
+    const cubes = tokens.map(cubeOf);
+    must(new Set(cubes).size === cubes.length, 'That Goal is not valid.');
     if (bonus !== null) {
       must(!cubes.includes(bonus), 'The bonus cube cannot also be in the Goal.');
       takeBonus(g, me, bonus, 1);
       say(g, `${me.name} made a bonus move: ${faceOf(g, bonus)} to Forbidden.`);
     }
     must(cubes.every((id) => g.resources.includes(id)), 'Goal cubes must come from Resources.');
-    const problem = goalProblem(cubes, g.cubes);
+    const problem = goalProblem(tokens, g);
     must(!problem, problem);
     g.goal = cubes;
+    for (const t of tokens) {
+      if (typeof t !== 'object') continue;
+      const { c, ...turn } = t;
+      g.goalTurns[c] = turn;
+    }
     g.resources = g.resources.filter((id) => !cubes.includes(id));
-    say(g, `${me.name} set the Goal: ${textOf(cubes, g.cubes)}`);
+    say(g, `${me.name} set the Goal: ${textOf(tokens, g)}`);
     passTurn(g, me, now);
   },
 
@@ -172,7 +236,7 @@ const ACTIONS = {
   },
 
   // solution/goal hold cube ids and parentheses; pass: true declines to write.
-  submit(g, me, { solution, goal, pass }, now) {
+  submit(g, me, { solution, goal, wild, pass }, now) {
     must(g.phase === 'write', 'Nobody is writing Equations right now.');
     const w = g.writing;
     must(w.must.includes(me.id) || w.may.includes(me.id), 'You may not write an Equation for this challenge.');
@@ -181,8 +245,11 @@ const ACTIONS = {
       must(w.may.includes(me.id), 'You must write an Equation.');
       w.papers[me.id] = null;
     } else {
-      must(isTokens(g, solution) && isTokens(g, goal), 'That Equation is not valid.');
-      w.papers[me.id] = { solution, goal };
+      w.papers[me.id] = {
+        solution: readTokens(g, solution),
+        goal: readTokens(g, goal),
+        wild: typeof wild === 'string' ? wild.slice(0, 1) : null,
+      };
     }
     finishIfAllIn(g, now);
   },
@@ -294,12 +361,22 @@ function grantExtra(g, now) {
 /** Handle an expired clock. Returns true if anything changed. */
 export function tick(g, now = Date.now(), random = Math.random) {
   if (g.deadline === null || now < g.deadline) return false;
-  if (g.phase === 'goal' || g.phase === 'play') {
+  if (['vary', 'goal', 'play'].includes(g.phase)) {
     const slow = g.players[g.turn];
+    if (g.phase === 'vary' && g.picks[0].optional) {
+      g.picks.shift();
+      nextPick(g, now);
+      g.rev++;
+      return true;
+    }
     penalize(g, slow.id);
     if (!g.overtime) {
       grantExtra(g, now);
       say(g, `${slow.name} ran out of time and loses 1 point.`);
+    } else if (g.phase === 'vary') {
+      say(g, `${slow.name} ran out of time again, losing 1 point and the pick.`);
+      g.picks = g.picks.filter((p) => p.player !== g.turn);
+      nextPick(g, now);
     } else if (g.phase === 'goal') {
       finishShake(g, `${slow.name} did not set a Goal in time.`, {}, now);
     } else if (++g.passes >= g.players.length) {
