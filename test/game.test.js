@@ -89,6 +89,23 @@ test('Now: two cubes from Resources is too many; the Mover and passer win', () =
   assert.deepEqual(score(g), { a: 2, b: 6, c: 6 });
 });
 
+test('Now needs a cube in Required or Permitted', () => {
+  const g = setGoal(2);
+  refused(() => go(g, 'b', 'challenge', { kind: 'now' }), /Required or Permitted/);
+  go(g, 'b', 'move', { cube: 9, to: 'forbidden' });
+  refused(() => go(g, 'a', 'challenge', { kind: 'now' }), /Required or Permitted/);
+});
+
+test('Now: a third party who finds what the Challenger missed scores 6', () => {
+  const g = setGoal(3);
+  go(g, 'b', 'move', { cube: 1, to: 'required' });
+  go(g, 'c', 'move', { cube: 2, to: 'permitted' });
+  go(g, 'a', 'challenge', { kind: 'now' });
+  go(g, 'a', 'submit', paper([1, 2, 1], [0]));
+  go(g, 'b', 'submit', paper([1, 2, 3], [0]));
+  assert.deepEqual(score(g), { a: 2, b: 6, c: 2 });
+});
+
 test('Impossible: Mover proves it, third party on either side', () => {
   for (const [third, expected] of [
     [{ pass: true }, { a: 6, b: 2, c: 2 }],
@@ -108,7 +125,9 @@ test('Impossible: Challenger is right when nobody writes a Solution in time', ()
   go(g, 'b', 'challenge', { kind: 'impossible' });
   assert.equal(tick(g, 119_000), false);
   assert.equal(tick(g, 120_000), true);
-  assert.deepEqual(score(g), { a: 2, b: 6, c: 4 });
+  assert.deepEqual([g.phase, score(g)], ['write', { a: -1, b: 0, c: 0 }]);
+  assert.equal(tick(g, 180_000), true);
+  assert.deepEqual([g.phase, score(g)], ['result', { a: 0, b: 6, c: 4 }]);
 });
 
 test('the writer chooses how an ambiguous Goal is grouped', () => {
@@ -139,6 +158,7 @@ test('last cube: not Forbidden, everyone writes, Impossible only in the first mi
   g = nearEnd();
   go(g, 'b', 'submit', paper([1, 2, 3], [0]));
   go(g, 'a', 'challenge', { kind: 'impossible' }, 30_000);
+  assert.equal(g.deadline, 120_000);
   go(g, 'c', 'submit', { pass: true }, 31_000);
   assert.deepEqual(score(g), { a: 2, b: 6, c: 2 });
 });
@@ -148,21 +168,26 @@ test('no Goal: void if all agree, otherwise a dissenter can prove a Goal', () =>
   go(g, 'a', 'noGoal');
   go(g, 'b', 'vote', { agree: true });
   assert.deepEqual([g.phase, score(g)], ['result', { a: 0, b: 0 }]);
+  for (const id of ['a', 'b']) go(g, id, 'ready');
+  assert.deepEqual([g.phase, g.shake, g.players[g.setter].id], ['goal', 1, 'a']);
   g = match(3, FACES_7);
   go(g, 'a', 'noGoal');
   go(g, 'b', 'vote', { agree: false });
-  go(g, 'c', 'vote', { agree: true });
   go(g, 'b', 'submit', paper([1, 2, 3], [0]));
-  assert.deepEqual(score(g), { a: 2, b: 4, c: 2 });
+  go(g, 'c', 'submit', { pass: true });
+  assert.deepEqual(score(g), { a: 2, b: 6, c: 2 });
 });
 
-test('running out of time costs a point, then the shake', () => {
+test('running out of time costs a point, then another and the turn', () => {
   const g = setGoal(2);
   assert.ok(tick(g, 120_000));
   assert.equal(score(g).b, -1);
   assert.equal(tick(g, 150_000), false);
   assert.ok(tick(g, 180_000));
-  assert.deepEqual([g.phase, score(g)], ['result', { a: 4, b: -1 }]);
+  assert.deepEqual([g.phase, g.players[g.turn].id, score(g)], ['play', 'a', { a: 0, b: -2 }]);
+  tick(g, 240_000);
+  tick(g, 300_000);
+  assert.deepEqual([g.phase, score(g)], ['result', { a: -2, b: -2 }]);
 });
 
 test('the match ends after every player has set the agreed number of Goals', () => {
@@ -171,8 +196,10 @@ test('the match ends after every player has set the agreed number of Goals', () 
   while (g.phase !== 'over') {
     const setter = g.players[g.setter].id;
     setters.push(setter);
+    const other = setter === 'a' ? 'b' : 'a';
     go(g, setter, 'noGoal');
-    go(g, setter === 'a' ? 'b' : 'a', 'vote', { agree: true });
+    go(g, other, 'vote', { agree: false });
+    go(g, other, 'submit', paper([], []));
     if (g.phase === 'result') for (const id of ['a', 'b']) go(g, id, 'ready');
   }
   assert.deepEqual(setters, ['a', 'b', 'a', 'b']);

@@ -1,5 +1,7 @@
 // Every number and table that comes from the rulebook lives here, so a rules
 // revision is a change to this file and not to the engine.
+// Source: AGLOA Equations Tournament Rules 2026-27
+// https://agloa.org/wp-content/uploads/EquationsRules2627.pdf
 
 export const COLORS = ['red', 'blue', 'green', 'black'];
 
@@ -19,26 +21,24 @@ export const MAX_GOAL_DIGITS = 2;
 export const MIN_SOLUTION_CUBES = 2;
 export const MAX_SOLUTION_DIGITS = 1;
 
-// Seconds.
+// Seconds (section XI-A).
 export const TIME = {
-  goal: 300,
-  turn: 120,
+  goal: 120,
+  firstTurn: 120, // the player after the Goal-setter
+  turn: 60,
   extra: 60, // granted once, with a one-point penalty, when a clock runs out
   vote: 60, // agree or disagree with "no Goal"
   write: 120,
   lastCubeChallenge: 60, // window to challenge Impossible after the last cube
-  result: 120,
+  result: 120, // not in the rulebook: how long results stay up
 };
 
+// Section X.
 export const POINTS = {
   principal: 6, // Challenger or Mover who is right
-  thirdWithMover: 6,
-  thirdWithChallenger: 4,
-  lastCube: 4, // correct Equation after the last cube is moved
-  noGoalWriter: 4, // correct Equation against a "no Goal" declaration
-  noGoalAgree: 4, // agreed with "no Goal" and nobody could prove otherwise
+  third: 6, // Third Party who is right, except:
+  thirdShared: 4, // they and a Now Challenger are both right, or an Impossible goes unanswered
+  lastCube: 4,
   wrong: 2,
-  stalled: 0, // let the clock run out twice
-  otherStalled: 4,
   overtimePenalty: 1,
 };

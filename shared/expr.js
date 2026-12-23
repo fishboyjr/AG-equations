@@ -3,6 +3,8 @@
 // Equations has no default order of operations: a checker may group an
 // ungrouped expression any way they like. So evaluate() returns the value of
 // *every* legal grouping, and the caller decides what ambiguity means.
+// The one default is that √ applies only to the numeral right behind it. That
+// binds what players write, but not how an ungrouped Goal may be interpreted.
 //
 // Values are exact fractions where possible ({n, d} BigInts), and floats ({f})
 // once an irrational root appears, so √2 × √2 still equals 2.
@@ -140,7 +142,7 @@ function lex(symbols, maxDigits) {
  * Returns { ok: false, error } if it is not a legal expression, otherwise
  * { ok: true, values, undefinedGrouping } with one entry per distinct value.
  */
-export function evaluate(symbols, { maxDigits = 1 } = {}) {
+export function evaluate(symbols, { maxDigits = 1, anyInterpretation = false } = {}) {
   const fail = (error) => ({ ok: false, error });
   if (!symbols.length) return fail('It is empty.');
   if (symbols.length > MAX_TOKENS) return fail('It is too long.');
@@ -157,6 +159,13 @@ export function evaluate(symbols, { maxDigits = 1 } = {}) {
     }
   }
   if (stack.length) return fail('The parentheses do not match.');
+
+  // Is toks[i..j] a numeral, a parenthesized group, or a root of one?
+  const isUnit = (i, j) => {
+    while (i < j && toks[i].sym === '√') i++;
+    return (i === j && !!toks[i].num) || match[i] === j;
+  };
+  const mayFollowRoot = (i, j) => anyInterpretation || isUnit(i, j);
 
   let work = 0;
   const memo = new Map();
@@ -186,7 +195,7 @@ export function evaluate(symbols, { maxDigits = 1 } = {}) {
     } else if (match[i] === j) {
       res = parse(i + 1, j - 1);
     } else {
-      if (toks[i].sym === '√') {
+      if (toks[i].sym === '√' && mayFollowRoot(i + 1, j)) {
         const arg = parse(i + 1, j);
         if (arg) {
           open(arg);
@@ -199,6 +208,7 @@ export function evaluate(symbols, { maxDigits = 1 } = {}) {
           continue;
         }
         if (k === i || !OPERATORS.has(toks[k].sym)) continue;
+        if (toks[k].sym === '√' && !mayFollowRoot(k + 1, j)) continue;
         const left = parse(i, k - 1);
         const right = left && parse(k + 1, j);
         if (!right) continue;

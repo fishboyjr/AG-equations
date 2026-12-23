@@ -39,6 +39,8 @@ function startShake(g, now, random) {
   g.lastMover = null;
   g.writing = null;
   g.votes = {};
+  g.void = false;
+  g.passes = 0;
   g.result = null;
   g.ready = [];
   g.phase = 'goal';
@@ -116,7 +118,11 @@ const ACTIONS = {
     must(!(me.id in g.votes), 'You have already answered.');
     g.votes[me.id] = agree === true;
     say(g, `${me.name} ${agree === true ? 'agreed' : 'disagreed'}.`);
-    if (Object.keys(g.votes).length === g.players.length - 1) closeVote(g, now);
+    const setter = g.players[g.setter].id;
+    if (agree !== true) {
+      startWriting(g, 'nogoal', { must: [me.id], may: others(g, me.id, setter) }, now);
+      Object.assign(g.writing, { challenger: me.id, mover: setter });
+    } else if (Object.keys(g.votes).length === g.players.length - 1) voidShake(g, now);
   },
 
   move(g, me, { cube, to, bonus = null }, now) {
@@ -151,12 +157,17 @@ const ACTIONS = {
       must(!(me.id in g.writing.papers), 'You have already written an Equation.');
       Object.assign(papers, g.writing.papers);
     }
-    must(kind !== 'now' || g.resources.length >= 2, 'A Now challenge needs at least two cubes in Resources.');
+    if (kind === 'now') {
+      must(g.resources.length >= 2, 'A Now challenge needs at least two cubes in Resources.');
+      must(g.required.length + g.permitted.length > 0, 'You cannot challenge Now until a cube is in Required or Permitted.');
+    }
+    const { deadline } = g;
     const mover = g.lastMover;
     const writer = kind === 'now' ? me.id : mover;
     say(g, `${me.name} challenged ${nameOf(g, mover)}: ${kind === 'now' ? 'Now' : 'Impossible'}!`);
     startWriting(g, kind, { must: [writer], may: others(g, me.id, mover) }, now);
     Object.assign(g.writing, { challenger: me.id, mover, papers });
+    if (lastCube) g.deadline = deadline; // the original two minutes keep running
     finishIfAllIn(g, now);
   },
 
@@ -184,16 +195,23 @@ const ACTIONS = {
 };
 
 function passTurn(g, me, now) {
+  const first = g.phase === 'goal';
   g.lastMover = me.id;
+  g.passes = 0;
+  nextTurn(g, now, first ? TIME.firstTurn : TIME.turn);
+}
+
+function nextTurn(g, now, seconds) {
   g.phase = 'play';
   g.turn = (g.turn + 1) % g.players.length;
   g.overtime = false;
-  setClock(g, now, TIME.turn);
+  setClock(g, now, seconds);
 }
 
 function startWriting(g, mode, who, now) {
   g.phase = 'write';
   g.writing = { mode, ...who, papers: {} };
+  g.overtime = false;
   setClock(g, now, TIME.write);
 }
 
@@ -202,10 +220,9 @@ function finishIfAllIn(g, now) {
   if ([...w.must, ...w.may].every((id) => id in w.papers)) score(g, now);
 }
 
-function closeVote(g, now) {
-  const disagree = others(g, g.players[g.setter].id).filter((id) => g.votes[id] === false);
-  if (disagree.length) return startWriting(g, 'nogoal', { must: disagree, may: [] }, now);
-  finishShake(g, 'Everyone agreed there was no Goal. The shake is void.', {}, now);
+function voidShake(g, now) {
+  g.void = true;
+  finishShake(g, `Everyone agreed there was no Goal. ${g.players[g.setter].name} rolls again.`, {}, now);
 }
 
 function score(g, now) {
@@ -225,15 +242,12 @@ function score(g, now) {
     if (w.mode === 'last') {
       won = right(id);
       prize = POINTS.lastCube;
-    } else if (w.mode === 'nogoal') {
-      const wrote = id in w.verdicts;
-      won = wrote ? right(id) : !proven;
-      prize = wrote ? POINTS.noGoalWriter : id === g.players[g.setter].id ? POINTS.principal : POINTS.noGoalAgree;
     } else {
       const wrote = id in w.verdicts;
       won = wrote ? right(id) : !proven;
       if (id === w.challenger || id === w.mover) prize = POINTS.principal;
-      else prize = wrote === (w.mode === 'now') ? POINTS.thirdWithChallenger : POINTS.thirdWithMover;
+      else if (w.mode === 'impossible') prize = wrote ? POINTS.third : POINTS.thirdShared;
+      else prize = wrote && right(w.challenger) ? POINTS.thirdShared : POINTS.third;
     }
     points[id] = won ? prize : POINTS.wrong;
   }
@@ -253,7 +267,7 @@ function finishShake(g, headline, points, now) {
   g.ready = [];
   setClock(g, now, TIME.result);
   say(g, headline);
-  if (g.shake >= g.totalShakes) endMatch(g);
+  if (g.shake >= g.totalShakes && !g.void) endMatch(g);
 }
 
 function endMatch(g) {
@@ -262,8 +276,19 @@ function endMatch(g) {
 }
 
 function nextShake(g, now, random) {
-  g.setter = (g.setter + 1) % g.players.length;
+  // After a void shake the same player sets the Goal again.
+  if (g.void) g.shake--;
+  else g.setter = (g.setter + 1) % g.players.length;
   startShake(g, now, random);
+}
+
+function penalize(g, id) {
+  g.players.find((p) => p.id === id).score -= POINTS.overtimePenalty;
+}
+
+function grantExtra(g, now) {
+  g.overtime = true;
+  setClock(g, now, TIME.extra);
 }
 
 /** Handle an expired clock. Returns true if anything changed. */
@@ -271,17 +296,31 @@ export function tick(g, now = Date.now(), random = Math.random) {
   if (g.deadline === null || now < g.deadline) return false;
   if (g.phase === 'goal' || g.phase === 'play') {
     const slow = g.players[g.turn];
+    penalize(g, slow.id);
     if (!g.overtime) {
-      g.overtime = true;
-      slow.score -= POINTS.overtimePenalty;
-      setClock(g, now, TIME.extra);
-      say(g, `${slow.name} ran out of time: −${POINTS.overtimePenalty} point and one more minute.`);
+      grantExtra(g, now);
+      say(g, `${slow.name} ran out of time and loses 1 point.`);
+    } else if (g.phase === 'goal') {
+      finishShake(g, `${slow.name} did not set a Goal in time.`, {}, now);
+    } else if (++g.passes >= g.players.length) {
+      finishShake(g, 'Nobody moved in time. The shake is over.', {}, now);
     } else {
-      const points = Object.fromEntries(g.players.map((p) => [p.id, p === slow ? POINTS.stalled : POINTS.otherStalled]));
-      finishShake(g, `${slow.name} ran out of time twice. The shake is over.`, points, now);
+      say(g, `${slow.name} ran out of time again, losing 1 point and the turn.`);
+      nextTurn(g, now, TIME.turn);
     }
-  } else if (g.phase === 'vote') closeVote(g, now);
-  else if (g.phase === 'write') score(g, now);
+  } else if (g.phase === 'vote') voidShake(g, now);
+  else if (g.phase === 'write') {
+    // Whoever may write but has not is taken to be passing.
+    const w = g.writing;
+    for (const id of w.may) if (!(id in w.papers)) w.papers[id] = null;
+    const late = w.must.filter((id) => !(id in w.papers));
+    for (const id of late) {
+      penalize(g, id);
+      say(g, `${nameOf(g, id)} ran out of time and loses 1 point.`);
+    }
+    if (late.length && !g.overtime) grantExtra(g, now);
+    else score(g, now);
+  }
   else if (g.phase === 'result') nextShake(g, now, random);
   g.rev++;
   return true;
@@ -294,7 +333,8 @@ export function removePlayer(g, id, now = Date.now(), random = Math.random) {
   const [gone] = g.players.splice(at, 1);
   g.rev++;
   const between = g.phase === 'result';
-  if (at < g.setter || (between && at === g.setter)) g.setter--;
+  if (at < g.setter || (between && !g.void && at === g.setter)) g.setter--;
+  if (between && g.void) g.setter %= g.players.length || 1;
   if (g.players.length < MIN_PLAYERS) {
     g.result = { headline: `${gone.name} left the match.`, points: {} };
     g.writing = null;

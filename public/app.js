@@ -284,7 +284,7 @@ function headline() {
     case 'play': return myTurn() ? 'Your turn' : `${turnName}’s turn`;
     case 'write':
       if (w.mode === 'last') return 'Last cube played. Everyone writes';
-      if (w.mode === 'nogoal') return 'Prove there is a Goal';
+      if (w.mode === 'nogoal') return `${w.challenger === S.you ? 'You say' : `${nameOf(w.challenger)} says`} there is a Goal`;
       return `${w.challenger === S.you ? 'You' : nameOf(w.challenger)} challenged ${w.mover === S.you ? 'you' : nameOf(w.mover)}: ${w.mode === 'now' ? 'Now' : 'Impossible'}`;
     case 'result': return m.result.headline;
     default: return 'Final scores';
@@ -317,7 +317,7 @@ function challengeControls(kinds) {
   }
   return kinds.map((kind) => button(kind === 'now' ? 'Challenge Now' : 'Challenge Impossible',
     () => { draft.confirm = kind; render(); },
-    { disabled: kind === 'now' && m.resources.length < 2, 'data-key': `challenge-${kind}` }));
+    { disabled: kind === 'now' && (m.resources.length < 2 || !(m.required.length + m.permitted.length)), 'data-key': `challenge-${kind}` }));
 }
 
 function writePanel() {
@@ -395,7 +395,7 @@ function panel() {
   if (m.phase === 'vote') {
     if (m.players[m.setter].id === S.you || S.you in m.votes) return h('p', { class: 'say' }, 'Waiting for the others to agree or disagree.');
     return [
-      h('p', { class: 'say' }, 'Agree and the cubes are rolled again. Disagree and you have to write a Goal and a Solution for it.'),
+      h('p', { class: 'say' }, 'If everyone agrees, the cubes are rolled again. If you disagree, you have to write a Goal and a Solution for it.'),
       h('div', { class: 'row' },
         button('Agree', () => act({ type: 'vote', agree: true }), { class: 'btn primary' }),
         button('Disagree', () => act({ type: 'vote', agree: false }))),
@@ -404,7 +404,7 @@ function panel() {
   if (m.phase === 'play') {
     let say = 'You can still challenge the last move.';
     if (myTurn()) {
-      say = 'Pick a cube from Resources, or challenge.';
+      say = m.lastMover === S.you ? 'Pick a cube from Resources.' : 'Pick a cube from Resources, or challenge.';
       if (draft.bonusOn && draft.bonus === null) say = 'Pick the cube to send to Forbidden first.';
       else if (draft.bonusOn) say = 'Now pick a second cube and move it anywhere.';
       if (draft.cube !== null) say = 'Choose a section of the mat.';
@@ -469,8 +469,8 @@ function home() {
             [1, 2, 3].map((n) => h('option', { value: n, selected: d.rounds === n }, String(n))))),
         h('label', { class: 'field' }, 'Clock',
           h('select', { 'data-key': 'clock', onchange: (e) => { d.relaxed = e.target.value === 'relaxed'; } },
-            h('option', { value: 'relaxed', selected: d.relaxed }, 'Relaxed: 6 minutes a turn'),
-            h('option', { value: 'tournament', selected: !d.relaxed }, 'Tournament: 2 minutes a turn'))),
+            h('option', { value: 'relaxed', selected: d.relaxed }, 'Relaxed: 3 minutes a turn'),
+            h('option', { value: 'tournament', selected: !d.relaxed }, 'Tournament: 1 minute a turn'))),
         h('label', { class: 'check' },
           h('input', { type: 'checkbox', 'data-key': 'open', checked: d.open, onchange: (e) => { d.open = e.target.checked; } }), 'Let anyone online join'),
         h('button', { class: 'btn primary', 'data-key': 'create' }, 'Start a table'))));
@@ -563,10 +563,10 @@ function drawClock() {
   if (el && S.match.deadline) {
     const left = Math.max(0, Math.ceil((S.match.deadline - now) / 1000));
     el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-    el.classList.toggle('low', left <= 15);
+    el.classList.toggle('low', left <= 15 || S.match.overtime);
   }
-  // Hand in whatever is written just before time runs out.
-  if (S.match && online && iMayWrite() && draft.solution.tokens.length && !draft.sent && S.match.deadline - now < 1000) {
+  // Hand in whatever is written just before the extra minute runs out.
+  if (S.match && online && iMayWrite() && draft.solution.tokens.length && !draft.sent && S.match.overtime && S.match.deadline - now < 1000) {
     draft.sent = true;
     act({ type: 'submit', ...paperNow() });
   }

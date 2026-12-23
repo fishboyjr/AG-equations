@@ -26,3 +26,16 @@ To put it online, run the included `Dockerfile` on any host that supports WebSoc
 | `public/` | The browser client, with no build step |
 
 A computer opponent can be added as another seat: read `view(match, id)`, then call `act(match, id, action)`.
+
+## Rules
+
+Follows the [AGLOA Tournament Rules 2026-27](https://agloa.org/wp-content/uploads/EquationsRules2627.pdf) for the game without variations. The server judges Equations, so there is no checking phase between players.
+
+Differences from tournament play:
+
+- A match is a set number of Goals per player, not a 30-minute round.
+- Illegal moves, Goals and challenges are refused instead of penalized.
+- The Goal-setter cannot group cubes with spaces, so any grouping of a Goal is allowed.
+- Fractions, negative numbers and irrational roots are allowed, as in the older divisions. The Elementary whole-number rule for powers and roots is not applied.
+
+Not built yet: Adventurous variations (section XIII) and computer opponents.

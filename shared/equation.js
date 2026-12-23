@@ -14,7 +14,7 @@ export const textOf = (tokens, cubes) =>
 export function goalProblem(ids, cubes) {
   if (!ids.length) return 'Put at least one cube in the Goal.';
   if (ids.length > MAX_GOAL_CUBES) return `A Goal can have at most ${MAX_GOAL_CUBES} cubes.`;
-  const res = evaluate(symbolsOf(ids, cubes), { maxDigits: MAX_GOAL_DIGITS });
+  const res = evaluate(symbolsOf(ids, cubes), { maxDigits: MAX_GOAL_DIGITS, anyInterpretation: true });
   if (!res.ok) return `That is not a legal Goal. ${res.error}`;
   if (!res.values.length) return 'That Goal has no defined value.';
   return null;
