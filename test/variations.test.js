@@ -68,7 +68,8 @@ right('(5×4)÷0!', '20', { v: { factorial: true } }); // (rulebook)
 right('(8-5)!+2', '4!÷3', { v: { factorial: true } }); // (rulebook)
 right('5+4', '9!÷8!', { v: { factorial: true } }); // (rulebook)
 right('4+3!', '10', { v: { factorial: true } });
-wrong('√9!', '6', { v: { factorial: true } }, /more than one way/); // (rulebook)
+wrong('√9!', '6', { v: { factorial: true } }); // 9! comes first
+right('(√9)!', '6', { v: { factorial: true } });
 wrong('3!+2!+1!', '9', { v: { factorial: true } }, /two factorials/);
 right('(3!+2!)+1!', '9', { v: { factorial: true, multipleOps: true } });
 wrong('5!+1', '120', { division: J, v: { factorial: true, multipleOfK: 6 } });
@@ -119,7 +120,7 @@ right('4+32e', '13', { division: M, v: { exponent: 'red' } }); // (rulebook)
 right('52e3e', '25^3', { division: M, v: { exponent: 'red' } }); // (rulebook)
 right('√52e', '5', { division: M, v: { exponent: 'red' } }); // both readings agree
 right('4+3!2e', '40', { division: M, v: { exponent: 'red', factorial: true } }); // (rulebook)
-wrong('43e!', '4^6', { division: M, v: { exponent: 'red', factorial: true } }, /more than one way/);
+right('43e!', '4^6', { division: M, v: { exponent: 'red', factorial: true } }); // 3! comes first
 right('4(3e!)', '4^6', { division: M, v: { exponent: 'red', factorial: true } });
 // Powers of the base
 right('9+1p1', '19', { division: M, v: { powersOfBase: true } }); // (rulebook)
@@ -251,7 +252,8 @@ right('4+7', '2×3+5');
 wrong('4+8', '2×3+5', {}, /but the Goal is (11 or 16|16 or 11)/);
 right('8-5', '√4+5');
 right('5+1', '3!÷2+1×3', { v: { factorial: true } });
-wrong('2×3+5', '4×4', {}, /more than one way/);
+wrong('2×3+5', '4×4', {}, /The Solution is 11/);
+right('2×3+5', '6+5');
 right('9+2', '2×2+1', { division: M, v: { multipleOfK: 6 } }); // 2×2+1 is 5
 
 test('a hostile Goal is judged quickly', () => {
@@ -271,7 +273,7 @@ right('(9- 4+2)+1', '4');
 right('4+ √9', '7');
 right('9-2', '2×3 +1');
 right('7+9', '2× 3+5');
-wrong('2×3+5', '16', {}, /more than one way/);
+wrong('2×3+5', '16', {}, /The Solution is 11/);
 wrong('1 2-3', '9', { v: { twoDigit: true } }, /cannot split/);
 wrong('(2× 3+5', '16', {}, /parentheses do not match/);
 wrong('2)× 3+5', '16', {}, /parentheses do not match/);

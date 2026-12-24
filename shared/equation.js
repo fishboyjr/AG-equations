@@ -14,7 +14,7 @@
 // wild is the symbol that every wild cube stands for, or null.
 import { MAX_GOAL_CUBES, MAX_GOAL_DIGITS, MIN_SOLUTION_CUBES } from './config.js';
 import {
-  evaluate, singleValue, sameValue, formatValue, differByMultiple, frac, toNumber, OPERATORS,
+  evaluate, standardValue, sameValue, formatValue, differByMultiple, frac, toNumber, OPERATORS,
 } from './expr.js';
 import { rulesOf, wildMeanings } from './variations.js';
 
@@ -334,7 +334,7 @@ function read(mat, mode, given) {
       return { problem: 'The Solution needs at least three operation signs.' };
     }
     if (side === 'solution') {
-      const res = singleValue(symbols, options(r, digits));
+      const res = standardValue(symbols, options(r, digits));
       if (!res.ok) return { problem: `${name}: ${res.error}` };
       sides.solution = res.value;
     } else {

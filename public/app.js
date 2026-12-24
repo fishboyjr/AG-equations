@@ -504,7 +504,7 @@ function writePanel() {
   }[w.mode];
   const problem = draft.solution.tokens.length ? writingProblem(m, w.mode, paperNow()) : null;
   return [
-    h('p', { class: 'say' }, optional && `Write an Equation to side with ${nameOf(w.must[0])}, or pass to side against. `, tip),
+    h('p', { class: 'say' }, optional && `Write an Equation to side with ${nameOf(w.must[0])}, or pass to side against. `, tip, ' Parentheses are optional: without them, × and ÷ come before + and −.'),
     h('div', { class: 'equation' }, editor('solution', 'Solution'), h('span', { class: 'equals', 'aria-label': 'equals' }, '='), editor('goal', 'Goal')),
     cubeOptions(),
     h('p', { class: 'problem' }, problem ?? (draft.solution.tokens.length ? (rulesOf(m).k ? `Written correctly. Does it differ from the Goal by a multiple of ${rulesOf(m).k}?` : 'Written correctly. Does it equal the Goal?') : '')),

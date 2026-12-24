@@ -1,7 +1,7 @@
 // Evaluates expressions written with cubes and parentheses.
 //
-// Equations has no default order of operations: a checker may group an
-// ungrouped expression any way they like. So evaluate() returns the value of
+// A Solution is read with the usual order of operations: standardValue().
+// An ungrouped Goal has no fixed order, so evaluate() returns the value of
 // *every* legal grouping, and the caller decides what ambiguity means.
 // The defaults are that √ and the number-of-factors × apply only to the numeral
 // right behind them, and ! and color exponents only to the numeral right in
@@ -338,16 +338,110 @@ export function evaluate(symbols, {
   }
 }
 
-/** The single value of an expression, or an explanation of why it has none. */
-export function singleValue(symbols, opts) {
-  const res = evaluate(symbols, opts);
-  if (!res.ok) return res;
-  const [first, ...rest] = res.values;
-  if (!first) return { ok: false, error: 'It has no defined value.' };
-  if (res.undefinedGrouping || rest.some((v) => !sameValue(v, first))) {
-    return { ok: false, ambiguous: true, error: 'It can be grouped in more than one way. Add parentheses.' };
+/**
+ * The value of an expression under the usual order of operations: ! and color
+ * exponents, then √ and ^ (from the right), then × ÷ and the other two-number
+ * operations (from the left), then + − (from the left).
+ */
+export function standardValue(symbols, { maxDigits = 1, base = 10, factorsUpTo = 0, wholePowers = false } = {}) {
+  const fail = (error) => ({ ok: false, error });
+  if (!symbols.length) return fail('It is empty.');
+  if (symbols.length > MAX_TOKENS) return fail('It is too long.');
+  const { toks, error } = lex(symbols, maxDigits, base);
+  if (error) return fail(error);
+
+  let depth = 0;
+  for (const t of toks) {
+    if (t.sym === '(') depth++;
+    if (t.sym === ')' && --depth < 0) break;
   }
-  return { ok: true, value: first };
+  if (depth) return fail('The parentheses do not match.');
+
+  let at = 0;
+  const sym = () => toks[at]?.sym;
+  const calc = (op, a, b) => apply(op, a, b, wholePowers);
+  const close = () => {
+    if (sym() !== ')') throw new SyntaxError();
+    at++;
+  };
+  // A color exponent, perhaps with ! or in parentheses. Moves on only if it finds one.
+  function exponent() {
+    const start = at;
+    let v = null;
+    if (toks[at]?.exp) v = toks[at++].exp;
+    else if (sym() === '(') {
+      at++;
+      v = exponent();
+      if (v && sym() === ')') at++;
+      else {
+        at = start;
+        return null;
+      }
+    }
+    while (v && sym() === '!') {
+      at++;
+      v = factorial(v);
+    }
+    return v;
+  }
+  function unit() {
+    if (sym() === '√') {
+      at++;
+      return calc('√', frac(2n), unit());
+    }
+    if (factorsUpTo > 0 && sym() === '×') {
+      at++;
+      return factorCount(unit(), factorsUpTo);
+    }
+    let v;
+    if (sym() === '(') {
+      at++;
+      v = sum();
+      close();
+    } else if (toks[at]?.num) v = toks[at++].num;
+    else throw new SyntaxError();
+    for (;;) {
+      const exp = exponent();
+      if (exp) v = calc('^', v, exp);
+      else if (sym() === '!') {
+        at++;
+        v = factorial(v);
+      } else return v;
+    }
+  }
+  function powers() {
+    let v = unit();
+    while (sym() === '√') {
+      at++;
+      v = calc('√', v, unit());
+    }
+    if (sym() !== '^') return v;
+    at++;
+    return calc('^', v, powers());
+  }
+  const leftToRight = (next, ops) => {
+    let v = next();
+    while (ops.includes(sym())) {
+      const op = toks[at++].sym;
+      v = calc(op, v, next());
+    }
+    return v;
+  };
+  const product = () => leftToRight(powers, ['×', '÷', 'rem', 'log', 'lcm', 'gcf']);
+  function sum() {
+    return leftToRight(product, ['+', '−']);
+  }
+
+  try {
+    const value = sum();
+    if (at < toks.length) throw new SyntaxError();
+    return { ok: true, value };
+  } catch (e) {
+    if (e instanceof SyntaxError) return fail('It is not a complete expression.');
+    if (e instanceof Undefined) return fail('It has no defined value.');
+    if (e instanceof TooComplex) return fail('It is too large to work out.');
+    throw e;
+  }
 }
 
 export function formatValue(v) {

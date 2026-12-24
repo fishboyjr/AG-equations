@@ -20,7 +20,7 @@ To put it online, run the included `Dockerfile` on any host that supports WebSoc
 | --- | --- |
 | `shared/config.js` | Cube faces, time limits and points. Rule revisions start here. |
 | `shared/variations.js` | Divisions and their Adventurous variations. The yearly odd/even lists change here. |
-| `shared/expr.js` | Evaluates expressions exactly, under every possible grouping |
+| `shared/expr.js` | Evaluates expressions exactly: PEMDAS for Solutions, every possible grouping for Goals |
 | `shared/equation.js` | Checks a written Equation against the mat |
 | `shared/game.js` | The match as a state machine, with no I/O |
 | `server/` | Tables, seats, reconnecting and the WebSocket server, which decides every move |
@@ -36,6 +36,7 @@ Differences from tournament play:
 
 - A match is a set number of Goals per player, not a 30-minute round.
 - Illegal moves, variations and challenges are refused instead of penalized. So are Goals that no variation in play could make legal.
+- A Solution written without parentheses is worked out in the usual order of operations (PEMDAS). In tournaments an ambiguous Solution is wrong.
 - An Equation-writer does not have to say how an ungrouped Goal is read. Any reading that equals the Solution counts.
 - Basic allows fractions, negative numbers and irrational roots. Elementary applies its whole-number rule for powers and roots.
 - The Junior and Senior ban on some number-of-factors Goals is not enforced.
