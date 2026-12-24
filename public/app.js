@@ -519,7 +519,7 @@ function panel() {
     if (!myTurn()) return h('p', { class: 'say' }, 'Look over the cubes while you wait.');
     const problem = draft.goal.tokens.length ? goalProblem(draft.goal.tokens, m) : null;
     return [
-      h('p', { class: 'say' }, draft.bonusOn && draft.bonus === null ? 'Tap the cube to send to Forbidden.' : 'Tap one to six cubes, in order. To group them like parentheses, leave a space: 2×  3+5 means 2×(3+5).'),
+      h('p', { class: 'say' }, draft.bonusOn && draft.bonus === null ? 'Tap the cube to send to Forbidden.' : 'Tap one to six cubes, in order. To group them like parentheses, leave a space: 2×\u00a0\u00a0\u00a03+5 means 2×(3+5).'),
       h('div', { class: 'equation' }, editor('goal', 'Goal', true)),
       cubeOptions(),
       h('p', { class: 'problem' }, problem ?? ''),
