@@ -10,6 +10,7 @@
 //       as            'rem' or 'log' (sideways ÷), 'lcm' (√), 'gcf' (^),
 //                     'ten' (^) or 'eleven' (√)
 //   '(' ')' '!' '.'   written in, not cubes
+//   ' '               a gap between cubes, only while a Goal is being set
 // wild is the symbol that every wild cube stands for, or null.
 import { MAX_GOAL_CUBES, MAX_GOAL_DIGITS, MIN_SOLUTION_CUBES } from './config.js';
 import {
@@ -35,7 +36,7 @@ const NAMED = {
 /** Rebuild a token from untrusted input, or return undefined. */
 export function cleanToken(t, cubeCount) {
   const isId = (id) => Number.isInteger(id) && id >= 0 && id < cubeCount;
-  if (isId(t) || ['(', ')', '!', '.'].includes(t)) return t;
+  if (isId(t) || ['(', ')', '!', '.', ' '].includes(t)) return t;
   if (!t || typeof t !== 'object' || !isId(t.c)) return undefined;
   const out = { c: t.c };
   for (const flag of ['sw', 'ud', 'exp']) if (t[flag] === true) out[flag] = true;
@@ -126,8 +127,65 @@ export function textOf(tokens, mat) {
   }).join(' ').replace(/(\d) (?=\d( |$))/g, '$1');
 }
 
-/** What is wrong with a Goal being set, or null. tokens may carry turns only. */
-export function goalProblem(tokens, mat) {
+/** Separate a Goal being set into its cubes and the positions that follow a gap. */
+export function splitGoal(tokens) {
+  const cubes = [];
+  const gaps = new Set();
+  for (const t of tokens) {
+    if (t !== ' ') cubes.push(t);
+    else if (cubes.length) gaps.add(cubes.length);
+  }
+  gaps.delete(cubes.length);
+  return { cubes, gaps: [...gaps] };
+}
+
+/**
+ * The parts of the Goal that its gaps hold together, as [first, last] positions.
+ * 2× 3+5 holds 3+5 together. Operators at the edge of a part join it to the
+ * next one, except a √ or number-of-factors × that starts a number.
+ */
+function goalGroups(mat, r, wild) {
+  const symbols = mat.goal.map((id) => (mat.cubes[id].face === r.wild && wild ? wild : mat.cubes[id].face));
+  const isOp = (i) => OPERATORS.has(symbols[i]);
+  const isPrefix = (i) => (symbols[i] === '√' || (r.factorsUpTo > 0 && symbols[i] === '×')) && (i === 0 || isOp(i - 1));
+  const edges = [0, ...(mat.goalGaps ?? []), symbols.length];
+  const groups = [];
+  for (let n = 1; n < edges.length; n++) {
+    let [first, last] = [edges[n - 1], edges[n] - 1];
+    while (last >= first && isOp(last)) last--;
+    while (first <= last && isOp(first) && !isPrefix(first)) first++;
+    const whole = first === 0 && last === symbols.length - 1;
+    if (!whole && symbols.some((_, i) => i >= first && i <= last && isOp(i))) groups.push([first, last]);
+  }
+  return groups;
+}
+
+/** The Goal as an Equation-writer should start from it, its groups in parentheses. */
+export function goalTokens(mat) {
+  const groups = goalGroups(mat, rulesOf(mat), null);
+  return mat.goal.flatMap((id, i) => [
+    ...groups.filter(([first]) => first === i).map(() => '('),
+    mat.goalTurns[id] ? { c: id, ...mat.goalTurns[id] } : id,
+    ...groups.filter(([, last]) => last === i).map(() => ')'),
+  ]);
+}
+
+// Which runs of cubes have parentheses exactly around them, as "first-last".
+function parenthesized(tokens) {
+  const runs = new Set();
+  const open = [];
+  let count = 0;
+  for (const t of tokens) {
+    if (t === '(') open.push(count);
+    else if (t === ')') runs.add(`${open.pop()}-${count - 1}`);
+    else if (!isWritten(t)) count++;
+  }
+  return runs;
+}
+
+/** What is wrong with a Goal being set, or null. tokens may carry turns and gaps. */
+export function goalProblem(given, mat) {
+  const { cubes: tokens, gaps } = splitGoal(given);
   if (!tokens.length) return 'Put at least one cube in the Goal.';
   if (tokens.length > MAX_GOAL_CUBES) return `A Goal can have at most ${MAX_GOAL_CUBES} cubes.`;
   const r = rulesOf(mat);
@@ -138,7 +196,18 @@ export function goalProblem(tokens, mat) {
     const [how, ...more] = Object.keys(turn).map((k) => (k === 'as' ? turn.as : k));
     if (more.length || !turnsOf(c, mat).includes(how)) return 'That cube cannot be turned that way.';
   }
-  const res = evaluate(resolve(tokens, mat, r, null).symbols ?? [], { ...options(r, MAX_GOAL_DIGITS), anyInterpretation: true });
+  const isPlainDigit = (t) => {
+    const { face } = mat.cubes[cubeOf(t)];
+    return isNumeral(face) && face !== r.wild;
+  };
+  if (gaps.some((i) => isPlainDigit(tokens[i - 1]) && isPlainDigit(tokens[i]))) return 'A space cannot split a number.';
+  const grouped = goalTokens({
+    ...mat,
+    goal: tokens.map(cubeOf),
+    goalGaps: gaps,
+    goalTurns: Object.fromEntries(tokens.filter((t) => typeof t === 'object').map(({ c, ...turn }) => [c, turn])),
+  });
+  const res = evaluate(resolve(grouped, mat, r, null).symbols ?? [], { ...options(r, MAX_GOAL_DIGITS), anyInterpretation: true });
   if (res.ok && res.values.length) return null;
   // Some variations let the Equation-writer decide what a cube means, so a Goal
   // that fails at face value may still be legal. Opponents can challenge it.
@@ -186,6 +255,10 @@ export function cubeProblem(mat, mode, { solution, goal, wild = null }) {
     const set = mat.goalTurns?.[cubeOf(t)] ?? {};
     const turned = (as) => (['rem', 'log'].includes(as) ? as : undefined);
     if (!!t.sw !== !!set.sw || !!t.ud !== !!set.ud || turned(t.as) !== turned(set.as)) return 'Goal cubes cannot be turned.';
+  }
+  const runs = parenthesized(goal);
+  if (goalGroups(mat, r, wild).some((run) => !runs.has(run.join('-')))) {
+    return 'The Goal was set with spaces. Keep the cubes that are together in parentheses.';
   }
   if (mat.required.some((id) => !used.includes(id))) return 'Every cube in Required must be used.';
   if (used.some((id) => mat.forbidden.includes(id))) return 'Cubes in Forbidden cannot be used.';

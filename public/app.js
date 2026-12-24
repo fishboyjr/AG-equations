@@ -1,4 +1,4 @@
-import { writingProblem, goalProblem, usesOf, turnsOf, cubesIn, cubeOf } from '/shared/equation.js';
+import { writingProblem, goalProblem, goalTokens, usesOf, turnsOf, cubesIn, cubeOf } from '/shared/equation.js';
 import { DIVISIONS, describe, labelOf, variationProblem, rulesOf, wildMeanings } from '/shared/variations.js';
 import { MAX_PLAYERS } from '/shared/config.js';
 
@@ -116,7 +116,8 @@ function syncDraft() {
       solution: { tokens: [], caret: 0 },
       goal: { tokens: [], caret: 0 },
     };
-    if (m.phase === 'write' && m.writing.mode !== 'nogoal') draft.goal = { tokens: goalTokens(m), caret: m.goal.length };
+    if (m.phase === 'write' && m.writing.mode !== 'nogoal') draft.goal = { tokens: goalTokens(m), caret: 0 };
+    draft.goal.caret = draft.goal.tokens.length;
   }
   if (!m.resources.includes(draft.cube)) draft.cube = null;
 }
@@ -130,8 +131,6 @@ const iMayWrite = () => {
 };
 const editing = () => (S.match.phase === 'goal' && myTurn()) || iMayWrite();
 const paperNow = () => ({ solution: draft.solution.tokens, goal: draft.goal.tokens, wild: draft.wild });
-// The Goal as it sits on the mat, with any turned cubes.
-const goalTokens = (m) => m.goal.map((id) => (m.goalTurns[id] ? { c: id, ...m.goalTurns[id] } : id));
 const isCube = (t) => typeof t !== 'string';
 
 function insert(token, field = draft[draft.active]) {
@@ -152,7 +151,7 @@ function tapCube(id) {
   } else if (draft.bonus === id) {
     draft.bonus = null;
   } else if (m.phase === 'goal' && myTurn()) {
-    const at = draft.goal.tokens.findIndex((t) => cubeOf(t) === id);
+    const at = draft.goal.tokens.findIndex((t) => isCube(t) && cubeOf(t) === id);
     if (at < 0) insert(id, draft.goal);
     else removeToken(draft.goal, at);
   } else if (iMayWrite()) {
@@ -263,7 +262,7 @@ function resources() {
     }))));
 }
 
-const WRITTEN = { '(': 'open parenthesis', ')': 'close parenthesis', '!': 'factorial', '.': 'decimal point' };
+const WRITTEN = { ' ': 'space', '(': 'open parenthesis', ')': 'close parenthesis', '!': 'factorial', '.': 'decimal point' };
 
 function editor(name, label, cubesOnly) {
   const field = draft[name];
@@ -281,7 +280,7 @@ function editor(name, label, cubesOnly) {
     if (active && field.caret === i) parts.push(caret());
     parts.push(isCube(t)
       ? cube(m.cubes[cubeOf(t)], { token: t, onclick: place(i + 1), 'data-key': `${name}-${i}` })
-      : h('button', { type: 'button', class: 'paren', onclick: place(i + 1), 'data-key': `${name}-${i}`, 'aria-label': WRITTEN[t] }, t));
+      : h('button', { type: 'button', class: t === ' ' ? 'gap' : 'paren', onclick: place(i + 1), 'data-key': `${name}-${i}`, 'aria-label': WRITTEN[t] }, t));
   });
   if (active && field.caret === field.tokens.length) parts.push(caret());
   return h('div', { class: `editor${active ? ' active' : ''}`, onclick: place(field.tokens.length) },
@@ -292,14 +291,14 @@ function editor(name, label, cubesOnly) {
 function editorKeys(parens) {
   const key = (label, fn, aria) => button(label, () => { fn(); render(); }, { class: 'btn key', 'aria-label': aria, 'data-key': `key-${aria}` });
   const step = (d) => () => {
-    const f = draft[draft.active];
+    const f = parens ? draft[draft.active] : draft.goal;
     f.caret = Math.max(0, Math.min(f.tokens.length, f.caret + d));
   };
   const r = rulesOf(S.match);
   const written = [...'()', r.factorial && '!', r.decimalGoal && draft.active === 'goal' && '.'].filter(Boolean);
   return h('div', { class: 'keys' },
-    parens && written.map((t) => key(t, () => insert(t), WRITTEN[t])),
-    key('◀', step(-1), 'move left'), key('▶', step(1), 'move right'), key('⌫', () => erase(), 'delete'));
+    parens ? written.map((t) => key(t, () => insert(t), WRITTEN[t])) : key('Space', () => insert(' ', draft.goal), 'space'),
+    key('◀', step(-1), 'move left'), key('▶', step(1), 'move right'), key('⌫', () => erase(parens ? undefined : draft.goal), 'delete'));
 }
 
 // Special ways to use the cube just before the caret, when the variations in
@@ -371,6 +370,11 @@ function written(paper) {
 function variationPicker() {
   const m = S.match;
   const { optional } = m.picks[0];
+  const required = m.picks.filter((p) => p.player === m.turn && !p.optional).length;
+  const two = m.players.length === 2 && m.turn !== m.setter;
+  let say = 'It applies to everyone for this shake. Look over the cubes below first.';
+  if (optional) say = 'You may pick a second one.';
+  else if (two) say = `Pick ${required === 2 ? 1 : 2} of 2. With two players, the one who is not setting the Goal picks two.`;
   const list = DIVISIONS[m.division].choose.map((id) => {
     const v = describe(id, m.division);
     const problem = variationProblem(m, id);
@@ -386,7 +390,7 @@ function variationPicker() {
       !stuck && button('Pick', () => act({ type: 'vary', variation: id, choice: v.choices ? choice : undefined }), { 'aria-label': `Pick ${v.name}`, 'data-key': `pick-${id}` }));
   });
   return [
-    h('p', { class: 'say' }, m.picks[1]?.player === m.turn && !m.picks[1].optional ? 'You pick two for this shake.' : 'It applies to everyone for this shake. Look over the cubes below first.'),
+    h('p', { class: 'say' }, say),
     h('ul', { class: 'variations' }, list),
     optional && button('No more for me', () => act({ type: 'noMoreVariations' }), { 'data-key': 'no-more' }),
   ];
@@ -515,13 +519,14 @@ function panel() {
     if (!myTurn()) return h('p', { class: 'say' }, 'Look over the cubes while you wait.');
     const problem = draft.goal.tokens.length ? goalProblem(draft.goal.tokens, m) : null;
     return [
-      h('p', { class: 'say' }, draft.bonusOn && draft.bonus === null ? 'Tap the cube to send to Forbidden.' : 'Tap one to six cubes, in order.'),
+      h('p', { class: 'say' }, draft.bonusOn && draft.bonus === null ? 'Tap the cube to send to Forbidden.' : 'Tap one to six cubes, in order. To group them like parentheses, leave a space: 2×  3+5 means 2×(3+5).'),
       h('div', { class: 'equation' }, editor('goal', 'Goal', true)),
       cubeOptions(),
       h('p', { class: 'problem' }, problem ?? ''),
       h('div', { class: 'row' },
         button('Set Goal', () => act({ type: 'goal', cubes: draft.goal.tokens, bonus: draft.bonus }), { class: 'btn primary', disabled: !draft.goal.tokens.length || !!problem || (draft.bonusOn && draft.bonus === null), 'data-key': 'set-goal' }),
         bonusControl(),
+        editorKeys(false),
         !draft.bonusOn && button('Declare no Goal', () => act({ type: 'noGoal' }), { class: 'btn quiet' })),
     ];
   }
@@ -661,7 +666,7 @@ function table() {
     inPlay(),
     h('div', { class: 'mat' },
       h('section', { class: 'goal', 'aria-label': 'Goal' }, h('h3', {}, 'Goal'),
-        h('div', { class: 'cubes' }, goalShown ? goalTokens(m).map((t) => cube(m.cubes[cubeOf(t)], { token: t })) : h('span', { class: 'hint' }, 'Not set yet'))),
+        h('div', { class: 'cubes' }, goalShown ? m.goal.map((id, i) => cube(m.cubes[id], { token: { c: id, ...m.goalTurns[id] }, class: m.goalGaps.includes(i) ? 'after-gap' : '' })) : h('span', { class: 'hint' }, 'Not set yet'))),
       zone('forbidden', 'Forbidden', 'Cannot be used'),
       zone('permitted', 'Permitted', 'May be used'),
       zone('required', 'Required', 'Must be used'),

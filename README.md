@@ -36,7 +36,6 @@ Differences from tournament play:
 
 - A match is a set number of Goals per player, not a 30-minute round.
 - Illegal moves, variations and challenges are refused instead of penalized. So are Goals that no variation in play could make legal.
-- The Goal-setter cannot group cubes with spaces, so any grouping of a Goal is allowed.
 - Basic allows fractions, negative numbers and irrational roots. Elementary applies its whole-number rule for powers and roots.
 - The Junior and Senior ban on some number-of-factors Goals is not enforced.
 

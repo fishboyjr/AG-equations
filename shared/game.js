@@ -4,7 +4,7 @@
 import {
   COLORS, FACES, CUBES_PER_COLOR, MIN_PLAYERS, MAX_PLAYERS, TIME, POINTS,
 } from './config.js';
-import { goalProblem, judge, textOf, cleanToken, cubeOf } from './equation.js';
+import { goalProblem, goalTokens, splitGoal, judge, textOf, cleanToken, cubeOf } from './equation.js';
 import { DIVISIONS, describe, labelOf, variationProblem } from './variations.js';
 
 export class RuleError extends Error {}
@@ -38,6 +38,7 @@ function startShake(g, now, random) {
   g.required = [];
   g.goal = [];
   g.goalTurns = {};
+  g.goalGaps = [];
   g.variations = [];
   g.turn = g.setter;
   g.lastMover = null;
@@ -145,10 +146,11 @@ const ACTIONS = {
     nextPick(g, now);
   },
 
-  // cubes holds ids, or tokens for cubes the setter has turned.
+  // cubes holds ids, tokens for cubes the setter has turned, and ' ' for gaps.
   goal(g, me, { cubes: given, bonus = null }, now) {
     must(g.phase === 'goal' && g.players[g.turn] === me, 'It is not your turn to set the Goal.');
-    const tokens = readTokens(g, given);
+    const written = readTokens(g, given);
+    const { cubes: tokens, gaps } = splitGoal(written);
     const cubes = tokens.map(cubeOf);
     must(new Set(cubes).size === cubes.length, 'That Goal is not valid.');
     if (bonus !== null) {
@@ -157,16 +159,17 @@ const ACTIONS = {
       say(g, `${me.name} made a bonus move: ${faceOf(g, bonus)} to Forbidden.`);
     }
     must(cubes.every((id) => g.resources.includes(id)), 'Goal cubes must come from Resources.');
-    const problem = goalProblem(tokens, g);
+    const problem = goalProblem(written, g);
     must(!problem, problem);
     g.goal = cubes;
+    g.goalGaps = gaps;
     for (const t of tokens) {
       if (typeof t !== 'object') continue;
       const { c, ...turn } = t;
       g.goalTurns[c] = turn;
     }
     g.resources = g.resources.filter((id) => !cubes.includes(id));
-    say(g, `${me.name} set the Goal: ${textOf(tokens, g)}`);
+    say(g, `${me.name} set the Goal: ${textOf(goalTokens(g), g)}`);
     passTurn(g, me, now);
   },
 

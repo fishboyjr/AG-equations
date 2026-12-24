@@ -1,7 +1,7 @@
 // Examples marked (rulebook) come from the 2026-27 tournament rules.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { judge, goalProblem, usesOf } from '../shared/equation.js';
+import { judge, goalProblem, goalTokens, splitGoal, usesOf } from '../shared/equation.js';
 import { variationProblem, DIVISIONS, describe } from '../shared/variations.js';
 import { createMatch, act, tick, RuleError } from '../shared/game.js';
 
@@ -194,4 +194,52 @@ test('Goals whose meaning is up to the writer are allowed; plain nonsense is not
   assert.equal(goalProblem([0, 1, 2], mat([{ id: 'wild' }])), null);
   assert.match(goalProblem([3, 0], mat([])), /complete/);
   assert.deepEqual(usesOf(1, mat([{ id: 'wild' }, { id: 'upsideDown' }]), { wild: '5' }), ['ud']);
+});
+
+test('spaces in the Goal group it for everyone', () => {
+  const faces = ['2', '×', '3', '+', '5', '7', '+', '9', '4', '+', '7'];
+  const set = (cubes) => {
+    const g = start(2, 'basic', faces);
+    go(g, 'a', 'goal', { cubes });
+    go(g, 'b', 'challenge', { kind: 'impossible' });
+    return g;
+  };
+  const answer = (cubes, solution, goal) => {
+    const g = set(cubes);
+    go(g, 'a', 'submit', { solution, goal });
+    return g.writing.verdicts.a;
+  };
+  const [sixteen, eleven] = [[5, 6, 7], [8, 9, 10]]; // 7+9, 4+7
+  const [open, loose] = [[0, 1, '(', 2, 3, 4, ')'], ['(', 0, 1, 2, ')', 3, 4]]; // 2×(3+5), (2×3)+5
+  const right = [0, 1, ' ', 2, 3, 4];
+  const left = [0, 1, 2, ' ', 3, 4];
+  assert.equal(answer(right, sixteen, open).correct, true);
+  assert.match(answer(right, eleven, loose).reason, /set with spaces/);
+  assert.equal(answer(left, eleven, loose).correct, true);
+  assert.match(answer(left, sixteen, open).reason, /set with spaces/);
+  // Without spaces either reading will do.
+  assert.equal(answer([0, 1, 2, 3, 4], sixteen, open).correct, true);
+  assert.equal(answer([0, 1, 2, 3, 4], eleven, loose).correct, true);
+  assert.deepEqual(goalTokens(set(right)), open);
+  assert.deepEqual(goalTokens(set(left)), loose);
+  // Spaces at the ends or doubled change nothing.
+  assert.deepEqual(goalTokens(set([' ', 0, 1, ' ', ' ', 2, 3, 4, ' '])), open);
+  const g = start(2, 'basic', ['2', '3', '+']);
+  refused(() => go(g, 'a', 'goal', { cubes: [0, ' ', 1] }), /cannot split a number/);
+});
+
+test('which cubes a space holds together', () => {
+  const written = (text, extra = {}) => {
+    const faces = [...text].filter((c) => c !== ' ');
+    let n = 0;
+    const { cubes: goal, gaps } = splitGoal([...text].map((c) => (c === ' ' ? c : n++)));
+    const mat = { division: 'middle', variations: [], goalTurns: {}, ...extra, goal, goalGaps: gaps, cubes: faces.map((face, id) => ({ id, face, color: 'red' })) };
+    return goalTokens(mat).map((t) => (typeof t === 'string' ? t : faces[t])).join('');
+  };
+  assert.equal(written('√ 5+4 ×9'), '√(5+4)×9'); // (rulebook)
+  assert.equal(written('4+ √9'), '4+(√9)');
+  assert.equal(written('3 √8'), '3√8');
+  assert.equal(written('17 +5'), '17+5');
+  assert.equal(written('1+2 × 3+4'), '(1+2)×(3+4)');
+  assert.equal(written('× 7^9+3', { variations: [{ id: 'factors' }] }), '×(7^9+3)'); // (rulebook)
 });
