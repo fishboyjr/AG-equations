@@ -287,7 +287,7 @@ const ACTIONS = {
     must(w.must.includes(me.id) || w.may.includes(me.id), 'You may not write an Equation for this challenge.');
     must(!(me.id in w.papers), 'You have already answered.');
     if (pass === true) {
-      must(w.may.includes(me.id), 'You must write an Equation.');
+      // For someone who has to write, this forfeits: it scores as no Equation.
       w.papers[me.id] = null;
     } else {
       w.papers[me.id] = {
@@ -343,7 +343,7 @@ function score(g, now) {
   for (const id of [...w.must, ...w.may]) {
     const paper = w.papers[id];
     if (paper) w.verdicts[id] = judge(g, w.mode, paper);
-    else if (w.must.includes(id)) w.verdicts[id] = { correct: false, reason: 'No Equation was written.' };
+    else if (w.must.includes(id)) w.verdicts[id] = { correct: false, reason: id in w.papers ? 'Forfeited.' : 'No Equation was written.' };
   }
   const right = (id) => w.verdicts[id]?.correct === true;
   const proven = Object.keys(w.verdicts).some(right);

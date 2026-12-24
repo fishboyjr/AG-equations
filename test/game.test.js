@@ -72,7 +72,6 @@ test('Now: Challenger 6, joining third party 4, Mover 2', () => {
   refused(() => go(g, 'c', 'challenge', { kind: 'now' }), /own move/);
   go(g, 'a', 'challenge', { kind: 'now' });
   refused(() => go(g, 'c', 'submit', paper([1, 2, 3], [0])), /may not/);
-  refused(() => go(g, 'a', 'submit', { pass: true }), /must write/);
   go(g, 'a', 'submit', paper([1, 2, 3], [0]));
   assert.deepEqual(view(g, 'b').writing.papers, {});
   go(g, 'b', 'submit', paper([1, 2, 3], [0]));
@@ -256,4 +255,25 @@ test('a red cube decides who sets the first Goal', () => {
   g = createMatch(PEOPLE.slice(0, 2), {}, 0);
   removePlayer(g, 'a', 0);
   assert.equal(g.phase, 'over');
+});
+
+test('a player who has to write may forfeit', () => {
+  // Two players: the shake ends at once and the challenge stands.
+  let g = setGoal(2);
+  go(g, 'b', 'challenge', { kind: 'impossible' });
+  refused(() => go(g, 'b', 'submit', { pass: true }), /may not write/);
+  go(g, 'a', 'submit', { pass: true });
+  assert.deepEqual([g.phase, score(g)], ['result', { a: 2, b: 6 }]);
+  assert.deepEqual(g.writing.verdicts.a, { correct: false, reason: 'Forfeited.' });
+  refused(() => go(g, 'a', 'submit', { pass: true }), /Nobody is writing/);
+
+  // Three players: the others still get to answer.
+  g = setGoal(3);
+  go(g, 'b', 'challenge', { kind: 'impossible' });
+  go(g, 'a', 'submit', { pass: true });
+  assert.equal(g.phase, 'write');
+  refused(() => go(g, 'a', 'submit', { pass: true }), /already answered/);
+  go(g, 'c', 'submit', { pass: true });
+  assert.equal(g.phase, 'result');
+  assert.equal(score(g).a, 2);
 });

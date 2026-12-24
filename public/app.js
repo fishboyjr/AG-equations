@@ -1,6 +1,6 @@
 import { writingProblem, goalProblem, goalTokens, usesOf, turnsOf, cubesIn, cubeOf } from '/shared/equation.js';
 import { DIVISIONS, describe, labelOf, variationProblem, rulesOf, wildMeanings } from '/shared/variations.js';
-import { MAX_PLAYERS } from '/shared/config.js';
+import { MAX_PLAYERS, POINTS } from '/shared/config.js';
 
 const app = document.getElementById('app');
 const toastBox = document.getElementById('toast');
@@ -123,6 +123,7 @@ function syncDraft() {
       bonusOn: false,
       bonus: null,
       confirm: null,
+      forfeit: false,
       wild: null,
       choices: {},
       active: 'solution',
@@ -508,10 +509,14 @@ function writePanel() {
     h('div', { class: 'equation' }, editor('solution', 'Solution'), h('span', { class: 'equals', 'aria-label': 'equals' }, '='), editor('goal', 'Goal')),
     cubeOptions(),
     h('p', { class: 'problem' }, problem ?? (draft.solution.tokens.length ? (rulesOf(m).k ? `Written correctly. Does it differ from the Goal by a multiple of ${rulesOf(m).k}?` : 'Written correctly. Does it equal the Goal?') : '')),
-    h('div', { class: 'row' },
+    draft.forfeit ? h('div', { class: 'confirm' },
+      h('p', {}, `Forfeit? You will not write an Equation and will score ${POINTS.wrong} for this shake.`),
+      button('Yes, forfeit', () => act({ type: 'submit', pass: true }), { class: 'btn danger', 'data-key': 'confirm-forfeit' }),
+      button('Keep writing', () => { draft.forfeit = false; render(); }, { class: 'btn quiet', 'data-key': 'keep-writing' })) : h('div', { class: 'row' },
       editorKeys(true),
       button('Submit Equation', () => act({ type: 'submit', ...paperNow() }), { class: 'btn primary', disabled: !draft.solution.tokens.length || !!problem, 'data-key': 'submit' }),
-      optional && button('Pass', () => act({ type: 'submit', pass: true }), { 'data-key': 'pass' })),
+      optional ? button('Pass', () => act({ type: 'submit', pass: true }), { 'data-key': 'pass' })
+        : button('Forfeit', () => { draft.forfeit = true; render(); }, { class: 'btn quiet', 'data-key': 'forfeit' })),
     w.mode === 'last' && Date.now() + clockSkew < w.challengeUntil && h('div', { class: 'row' }, challengeControls(['impossible'])),
   ];
 }
