@@ -46,6 +46,12 @@ function float(f) {
 export const toNumber = (v) => ('f' in v ? v.f : Number(v.n) / Number(v.d));
 const isZero = (v) => ('f' in v ? Math.abs(v.f) < 1e-12 : v.n === 0n);
 
+/** Is v 0, 1, 2, 3, …? Allows for rounding where irrational roots cancel out. */
+export function isWholeNumber(v) {
+  if (!('f' in v)) return isWhole(v);
+  return Math.round(v.f) >= 0 && sameValue(v, frac(BigInt(Math.round(v.f))));
+}
+
 export function sameValue(a, b) {
   if (!('f' in a) && !('f' in b)) return a.n === b.n && a.d === b.d;
   const [x, y] = [toNumber(a), toNumber(b)];

@@ -14,7 +14,7 @@
 // wild is the symbol that every wild cube stands for, or null.
 import { MAX_GOAL_CUBES, MAX_GOAL_DIGITS, MIN_SOLUTION_CUBES } from './config.js';
 import {
-  evaluate, standardValue, sameValue, formatValue, differByMultiple, frac, toNumber, OPERATORS,
+  evaluate, standardValue, isWholeNumber, sameValue, formatValue, differByMultiple, frac, toNumber, OPERATORS,
 } from './expr.js';
 import { rulesOf, wildMeanings } from './variations.js';
 
@@ -208,11 +208,12 @@ export function goalProblem(given, mat) {
     goalTurns: Object.fromEntries(tokens.filter((t) => typeof t === 'object').map(({ c, ...turn }) => [c, turn])),
   });
   const res = evaluate(resolve(grouped, mat, r, null).symbols ?? [], { ...options(r, MAX_GOAL_DIGITS), anyInterpretation: true });
-  if (res.ok && res.values.length) return null;
+  if (res.ok && res.values.some(isWholeNumber)) return null;
   // Some variations let the Equation-writer decide what a cube means, so a Goal
   // that fails at face value may still be legal. Opponents can challenge it.
   const open = cubesIn(tokens).some((id) => mat.cubes[id].face === r.wild || usesOf(id, mat, { inGoal: true }).length);
   if (open || r.decimalGoal || r.goalFactorials) return null;
+  if (res.ok && res.values.length) return 'The Goal must equal a whole number: 0, 1, 2, 3 and so on.';
   return `That is not a legal Goal. ${res.error ?? 'It has no defined value.'}`;
 }
 
@@ -342,7 +343,9 @@ function read(mat, mode, given) {
       const res = evaluate(symbols, { ...options(r, digits), anyInterpretation: true });
       if (!res.ok) return { problem: `${name}: ${res.error}` };
       if (!res.values.length) return { problem: `${name}: It has no defined value.` };
-      sides.goals = res.values;
+      // Decimal in Goal is the one variation meant to allow other numbers.
+      sides.goals = symbols.includes('.') ? res.values : res.values.filter(isWholeNumber);
+      if (!sides.goals.length) return { problem: 'Goal: It must equal a whole number.' };
     }
   }
   return { rules: r, ...sides };

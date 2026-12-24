@@ -37,6 +37,7 @@ Differences from tournament play:
 - A match is a set number of Goals per player, not a 30-minute round.
 - Illegal moves, variations and challenges are refused instead of penalized. So are Goals that no variation in play could make legal.
 - A Solution written without parentheses is worked out in the usual order of operations (PEMDAS). In tournaments an ambiguous Solution is wrong.
+- A Goal must equal a whole number (0, 1, 2, 3, …), and only its whole-number readings count. Tournaments also allow fractions, negative numbers and irrational roots. A Goal written with a decimal point under Decimal in Goal is exempt.
 - An Equation-writer does not have to say how an ungrouped Goal is read. Any reading that equals the Solution counts.
 - Basic allows fractions, negative numbers and irrational roots. Elementary applies its whole-number rule for powers and roots.
 - The Junior and Senior ban on some number-of-factors Goals is not enforced.

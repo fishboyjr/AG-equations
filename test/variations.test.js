@@ -53,7 +53,7 @@ const M = 'middle', J = 'junior', S = 'senior';
 right('(3+2/)×2', '7', { v: { sideways: true } });
 right('1÷3/', '3', { v: { sideways: true } }); // (rulebook)
 right('0-(6×2~)', '12', { v: { upsideDown: true } });
-right('4-2/~', '5-2/', { division: J });
+right('(4-2/~)×2', '9-0', { division: J });
 wrong('3+2/', '5', {}, /cannot be turned/);
 wrong('62~', '4', { v: { upsideDown: true } });
 // 0 wild
@@ -92,8 +92,8 @@ right('(4×2)^G(6+3)', '1', { v: { gcf: true } }); // (rulebook)
 right('12-3', '9', { v: { twoDigit: true } });
 wrong('12-3', '9', {}, /one digit/);
 // Elementary allows only whole powers and roots
-wrong('2^(1-3)', '1÷4');
-right('2^(1-3)', '1÷4', { division: M });
+wrong('2^(1-3)×4', '0+1');
+right('2^(1-3)×4', '0+1', { division: M });
 wrong('(√5)×(√5)', '5');
 // Number of factors
 right('×(6×2)', '6', { v: { factors: true } }); // (rulebook)
@@ -124,11 +124,11 @@ right('43e!', '4^6', { division: M, v: { exponent: 'red', factorial: true } }); 
 right('4(3e!)', '4^6', { division: M, v: { exponent: 'red', factorial: true } });
 // Powers of the base
 right('9+1p1', '19', { division: M, v: { powersOfBase: true } }); // (rulebook)
-right('4×1p-1', '1÷2', { division: M, v: { powersOfBase: true, base: 8 } });
+right('(4×1p-1)×2', '0+1', { division: M, v: { powersOfBase: true, base: 8 } });
 // Senior
 right('8÷l2', '3', { division: S, v: { log: true } });
 right('((6×4)+1)÷l5', '2', { division: S, v: { log: true } }); // (rulebook)
-right('4÷l8', '2÷3', { division: S, v: { log: true } });
+right('(4÷l8)×3', '2+0', { division: S, v: { log: true } });
 wrong('5÷l1', '1', { division: S, v: { log: true } }); // (rulebook)
 right('5÷4', '1.25', { division: S, v: { decimalGoal: true } });
 right('1÷2', '.5', { division: S, v: { decimalGoal: true } });
@@ -284,3 +284,21 @@ for (const s of ['2(5-1)', '(5-1)2', '(4-2)(5-1)', '2 5-1', '5-1 (4-2)']) wrong(
 wrong('2×4', '2(5-1)', {}, /Goal: .*Use × to multiply/);
 wrong('3!(5-1)', '8', { v: { factorial: true } }, /Use × to multiply/);
 wrong('2×', '8', {}, /not a complete expression/);
+
+// A Goal must equal a whole number, and only its whole-number readings count
+right('9+0', '√36+3', { division: M });
+wrong('9-0', '√(36+3)', { division: M }, /must equal a whole number/);
+wrong('8+0', '√36+3', { division: M }, /the Goal is 9\.$/);
+wrong('1÷2', '2÷4', {}, /must equal a whole number/);
+wrong('2-3', '1-2', {}, /must equal a whole number/);
+test('only a Goal that can equal a whole number may be set', () => {
+  const problem = (text, variations = []) => {
+    const cubes = [...text].filter((c) => c !== ' ').map((face, id) => ({ id, face, color: 'blue' }));
+    let id = 0;
+    return goalProblem([...text].map((c) => (c === ' ' ? ' ' : id++)), { cubes, division: 'middle', variations });
+  };
+  for (const ok of ['√36+3', '5−5', '7', '6÷3', '√2×√2', '9−2+4']) assert.equal(problem(ok), null, ok);
+  for (const bad of ['2÷4', '2−5', '√7', '√ 36+3', '7÷2']) assert.match(problem(bad) ?? 'allowed', /whole number/, bad);
+  // The writer decides what a wild cube is, so the Goal may yet turn out whole.
+  assert.equal(problem('7÷0', [{ id: 'wild' }]), null);
+});
