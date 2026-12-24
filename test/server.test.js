@@ -13,8 +13,10 @@ async function setup(t) {
     server.close();
     server.closeAllConnections();
   });
-  const client = async () => {
-    const ws = new WebSocket(`ws://localhost:${port}/ws`);
+  const html = await (await fetch(`http://localhost:${port}/`)).text();
+  const [, version] = html.match(/name="version" content="(\w+)"/);
+  const client = async (v = version) => {
+    const ws = new WebSocket(`ws://localhost:${port}/ws?v=${v}`);
     const inbox = [];
     let wake = () => {};
     ws.on('message', (d) => { inbox.push(JSON.parse(d)); wake(); });
@@ -125,6 +127,16 @@ test('a player who lost their page gets back in by code and name', { timeout: 50
   assert.equal((await third.until(type('state'))).seats.length, 2);
   a.send({ type: 'start' });
   assert.equal((await third.until((m) => m.match?.phase === 'opening')).match.players.length, 2);
+});
+
+test('a page from before an update is told to refresh, not let into a game', { timeout: 5000 }, async (t) => {
+  const { client } = await setup(t);
+  const old = await client('old');
+  assert.ok((await old.until(type('version'))).version);
+  for (const msg of [{ type: 'create', name: 'Ada' }, { type: 'join', name: 'Ada', code: 'ABCD' }]) {
+    old.send(msg);
+    assert.match((await old.until(type('error'))).message, /refresh this page/);
+  }
 });
 
 test('malformed messages do not hurt the server', { timeout: 5000 }, async (t) => {

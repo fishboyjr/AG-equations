@@ -32,10 +32,13 @@ function loadFiles() {
 export function createServer() {
   const files = loadFiles();
   const rooms = new Rooms();
-  // Lets a page that outlives an update notice and reload itself.
+  // Each page carries the version it was served with and gives it on connecting,
+  // so one left open through an update is never let into a game it cannot show.
   const hash = createHash('sha256');
   for (const { body } of files.values()) hash.update(body);
   const version = hash.digest('hex').slice(0, 12);
+  const page = files.get('/');
+  page.body = Buffer.from(page.body.toString().replace('content="VERSION"', `content="${version}"`));
 
   const server = http.createServer((req, res) => {
     const path = req.url.split('?')[0];
@@ -87,6 +90,7 @@ export function createServer() {
   function handle(socket, msg) {
     const { room, seat } = socket;
     if (!seat) {
+      if (socket.stale) throw new RuleError('The game has been updated. Please refresh this page.');
       switch (msg.type) {
         case 'create': return attach(socket, rooms.create(msg));
         case 'join': return attach(socket, rooms.join(msg));
@@ -114,8 +118,9 @@ export function createServer() {
     return broadcast(room);
   }
 
-  wss.on('connection', (socket) => {
+  wss.on('connection', (socket, req) => {
     Object.assign(socket, { room: null, seat: null, alive: true, budget: 40 });
+    socket.stale = new URLSearchParams(req.url.split('?')[1]).get('v') !== version;
     send(socket, { type: 'version', version });
     broadcastTables(socket);
     socket.on('pong', () => { socket.alive = true; });

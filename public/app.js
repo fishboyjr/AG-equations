@@ -38,7 +38,7 @@ const store = {
 let socket;
 let online = false;
 let elsewhere = false; // this player's seat is in use in another tab
-let version = null; // of the server this page came from
+const version = document.querySelector('meta[name=version]').content; // of the server this page came from
 let retry = 0;
 let clockSkew = 0;
 let S = null; // latest snapshot from the server
@@ -52,7 +52,7 @@ function send(message) {
 const act = (action) => send({ type: 'act', action, rev: S.match.rev });
 
 function connect() {
-  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?v=${version}`);
   socket.onopen = () => {
     online = true;
     retry = 0;
@@ -68,8 +68,11 @@ function connect() {
   socket.onmessage = ({ data }) => {
     const msg = JSON.parse(data);
     if (msg.type === 'version') {
-      if (version && version !== msg.version) location.reload();
-      version = msg.version;
+      // Reload once per update; if that somehow brings the old page back, say so instead of looping.
+      if (version === msg.version) return;
+      if (store.get('reloadedFor') === msg.version) return toast('The game has been updated. Please refresh this page.');
+      store.set('reloadedFor', msg.version);
+      location.reload();
     } else if (msg.type === 'error') toast(msg.message);
     else if (msg.type === 'tables') {
       tables = msg.tables;
