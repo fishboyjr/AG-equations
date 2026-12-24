@@ -15,6 +15,8 @@ const need = (ok, message) => {
   if (!ok) throw new RuleError(message);
 };
 
+const playing = (room) => !!room.match && room.match.phase !== 'over';
+
 export function cleanName(name) {
   const text = typeof name === 'string' ? name.replace(/[\p{C}\s]+/gu, ' ').trim() : '';
   need(text, 'Enter a name first.');
@@ -49,9 +51,18 @@ export class Rooms {
 
   join({ code, name }) {
     const room = this.#find(code);
-    need(!room.match, 'That game has already started.');
+    const person = cleanName(name);
+    // Someone who lost their page gets their seat back by code and name.
+    const mine = room.seats.find((s) => s.name.toLowerCase() === person.toLowerCase());
+    if (mine && !mine.socket) return { room, seat: mine };
+    if (playing(room)) {
+      need(!mine, `${person} is still connected to that game. If that was you, close the other tab or wait half a minute, then try again.`);
+      const away = room.seats.filter((s) => !s.socket).map((s) => s.name);
+      need(!away.length, `That game has started. To get back in, use the name you played with: ${away.join(' or ')}.`);
+      need(false, 'That game has already started.');
+    }
     need(room.seats.length < MAX_PLAYERS, 'That table is full.');
-    return { room, seat: this.#sit(room, cleanName(name)) };
+    return { room, seat: this.#sit(room, person) };
   }
 
   resume({ code, token }) {
@@ -83,7 +94,7 @@ export class Rooms {
 
   start(room, seat) {
     need(room.seats[0] === seat, 'Only the host can start the game.');
-    need(!room.match || room.match.phase === 'over', 'The game has already started.');
+    need(!playing(room), 'The game has already started.');
     need(room.seats.length >= MIN_PLAYERS, 'You need at least one other player.');
     room.match = createMatch(room.seats, { rounds: room.rounds, timeScale: room.relaxed ? 3 : 1, division: room.division }, this.clock(), random);
   }
@@ -107,6 +118,7 @@ export class Rooms {
   remove(room, id) {
     const seat = room.seats.find((s) => s.id === id);
     need(seat, 'That player has already left.');
+    need(!playing(room) || room.match.players.length > MIN_PLAYERS, 'Removing them would end the game. They can come back with the table code and their name.');
     need(!seat.socket && this.clock() - seat.awaySince >= REMOVABLE_AFTER, 'That player is still connected or has only just dropped.');
     this.leave(room, seat);
   }

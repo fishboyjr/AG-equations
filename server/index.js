@@ -75,7 +75,7 @@ export function createServer() {
     if (seat.socket && seat.socket !== socket) {
       const old = seat.socket;
       old.seat = old.room = null;
-      send(old, { type: 'left', message: 'You opened this game somewhere else.' });
+      send(old, { type: 'left', elsewhere: true, message: 'You opened this game somewhere else.' });
     }
     seat.socket = socket;
     seat.awaySince = null;

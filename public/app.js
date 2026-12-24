@@ -37,6 +37,7 @@ const store = {
 };
 let socket;
 let online = false;
+let elsewhere = false; // this player's seat is in use in another tab
 let version = null; // of the server this page came from
 let retry = 0;
 let clockSkew = 0;
@@ -56,7 +57,7 @@ function connect() {
     online = true;
     retry = 0;
     const seat = store.get('seat');
-    if (seat) send({ type: 'resume', ...seat });
+    if (seat && !elsewhere) send({ type: 'resume', ...seat });
     render();
   };
   socket.onclose = () => {
@@ -76,6 +77,11 @@ function connect() {
     } else if (msg.type === 'joined') {
       store.set('seat', { code: msg.code, token: msg.token });
       history.replaceState(null, '', `?table=${msg.code}`);
+    } else if (msg.type === 'left' && msg.elsewhere) {
+      // Another tab or device has the seat. Keep it on file and offer it back.
+      S = null;
+      elsewhere = true;
+      render();
     } else if (msg.type === 'left') {
       store.set('seat', null);
       S = null;
@@ -625,6 +631,7 @@ function home() {
           h('label', { class: 'field code' }, 'Table code',
             h('input', { 'data-key': 'code', maxlength: 4, autocapitalize: 'characters', autocomplete: 'off', value: d.code, oninput: (e) => { d.code = e.target.value; } })),
           h('button', { class: 'btn primary', 'data-key': 'join' }, 'Join')),
+        h('p', { class: 'say' }, 'Lost your page during a game? Enter the same name and code to get back in.'),
         h('h3', {}, 'Open tables'),
         tables.length
           ? h('ul', { class: 'tables' }, tables.map((t) => h('li', {},
@@ -646,6 +653,19 @@ function home() {
         h('label', { class: 'check' },
           h('input', { type: 'checkbox', 'data-key': 'open', checked: d.open, onchange: (e) => { d.open = e.target.checked; } }), 'Let anyone online join'),
         h('button', { class: 'btn primary', 'data-key': 'create' }, 'Start a table'))));
+}
+
+function movedAway() {
+  return h('div', { class: 'lobby' },
+    h('h1', {}, 'Open in another tab'),
+    h('div', { class: 'sheet' },
+      h('p', { class: 'say' }, 'You are playing this game in another tab or window. You can carry on there, or move it here.'),
+      h('div', { class: 'row' }, button('Play here', () => {
+        const seat = store.get('seat');
+        elsewhere = false;
+        if (seat) send({ type: 'resume', ...seat });
+        else render();
+      }, { class: 'btn primary', 'data-key': 'play-here' }))));
 }
 
 function lobby() {
@@ -674,7 +694,12 @@ function lobby() {
 function removable(seat) {
   if (!seat?.removableAt) return null;
   if (Date.now() + clockSkew < seat.removableAt) return h('span', { class: 'away' }, 'disconnected');
-  return button('Remove', () => send({ type: 'remove', id: seat.id }), { class: 'btn small', 'aria-label': `Remove ${seat.name}` });
+  const m = S.match;
+  // With two players this would end the game, and they may only have dropped off.
+  if (m && m.phase !== 'over' && m.players.length === 2) return h('span', { class: 'away' }, 'disconnected');
+  return button('Remove', () => {
+    if (confirm(`Remove ${seat.name}? They will not be able to come back to this game.`)) send({ type: 'remove', id: seat.id });
+  }, { class: 'btn small', 'aria-label': `Remove ${seat.name}` });
 }
 
 function table() {
@@ -721,7 +746,7 @@ function render() {
   const scrolled = app.querySelector('.variations')?.scrollTop;
   app.replaceChildren(...[
     !online && h('p', { class: 'offline', role: 'status' }, 'Connecting…'),
-    !S ? home() : S.match ? table() : lobby(),
+    elsewhere ? movedAway() : !S ? home() : S.match ? table() : lobby(),
   ].filter(Boolean));
   if (scrolled) app.querySelector('.variations')?.scrollTo(0, scrolled);
   if (key) {

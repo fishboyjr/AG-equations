@@ -79,6 +79,54 @@ test('open table is listed, joined, played and resumed', { timeout: 5000 }, asyn
   assert.equal((await again.until(type('state'))).you, s.you);
 });
 
+test('a player who lost their page gets back in by code and name', { timeout: 5000 }, async (t) => {
+  const { client } = await setup(t);
+  const [a, b] = [await client(), await client()];
+  a.send({ type: 'create', name: 'Ada' });
+  const { code } = await a.until(type('joined'));
+  b.send({ type: 'join', name: 'Bo', code });
+  await b.until(type('joined'));
+  a.send({ type: 'start' });
+  const { you } = await b.until((m) => m.match);
+
+  const fresh = await client();
+  const refusal = async (name) => {
+    fresh.send({ type: 'join', name, code });
+    return (await fresh.until(type('error'))).message;
+  };
+  assert.match(await refusal('Bo'), /still connected/);
+  b.ws.terminate();
+  await a.until((m) => m.seats?.some((s) => s.removableAt));
+  assert.match(await refusal('Zed'), /name you played with: Bo/);
+  a.send({ type: 'remove', id: you });
+  assert.match((await a.until(type('error'))).message, /would end the game/);
+  fresh.send({ type: 'join', name: ' bo ', code });
+  const back = await fresh.until(type('state'));
+  assert.equal(back.you, you);
+  assert.equal(back.match.players.length, 2);
+
+  // The seat moves to the newest page, and the old one is told why.
+  const third = await client();
+  const { token } = await (async () => {
+    fresh.ws.terminate();
+    await a.until((m) => m.seats?.some((s) => s.removableAt));
+    third.send({ type: 'join', name: 'Bo', code });
+    return third.until(type('joined'));
+  })();
+  const fourth = await client();
+  fourth.send({ type: 'resume', code, token });
+  assert.equal((await fourth.until(type('state'))).you, you);
+  assert.equal((await third.until(type('left'))).elsewhere, true);
+
+  // Once a match is over, its table takes new players again.
+  fourth.send({ type: 'leave' });
+  await a.until((m) => m.match?.phase === 'over');
+  third.send({ type: 'join', name: 'Cy', code });
+  assert.equal((await third.until(type('state'))).seats.length, 2);
+  a.send({ type: 'start' });
+  assert.equal((await third.until((m) => m.match?.phase === 'opening')).match.players.length, 2);
+});
+
 test('malformed messages do not hurt the server', { timeout: 5000 }, async (t) => {
   const { client } = await setup(t);
   const c = await client();
