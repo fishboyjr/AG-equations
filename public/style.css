@@ -71,6 +71,12 @@ button.cube:hover { transform: translateY(-2px); box-shadow: 0 7px 0 var(--side)
 .gap { font: inherit; width: 22px; height: 38px; padding: 0; background: none; border: 0; border-bottom: 3px solid #8b95cf; cursor: pointer; }
 .goal .after-gap { margin-left: calc(var(--cube) * .55); }
 
+.space { width: 20px; }
+.rolls { display: flex; flex-wrap: wrap; gap: 20px; }
+.rolls > div { display: grid; justify-items: center; gap: 8px; }
+.cube.blank { background: none; box-shadow: none; border: 2px dashed currentColor; color: inherit; }
+.decided { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; --cube: 30px; }
+
 /* Cubes used in a special way */
 .cube { position: relative; }
 .cube.sw span { rotate: 90deg; }

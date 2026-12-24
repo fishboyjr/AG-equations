@@ -59,8 +59,17 @@ test('open table is listed, joined, played and resumed', { timeout: 5000 }, asyn
   watcher.send({ type: 'join', name: 'Cy', code });
   assert.match((await watcher.until(type('error'))).message, /already started/);
 
-  const setter = s.match.players[s.match.setter].id === s.you ? b : a;
-  setter.send({ type: 'act', action: { type: 'goal', cubes: [0] }, rev: s.match.rev - 1 });
+  // Roll red cubes until someone wins.
+  let state = s;
+  while (state.match.phase === 'opening') {
+    const { rollers, rolls } = state.match.opening.at(-1);
+    const next = rollers.find((id) => !(id in rolls));
+    const { rev } = state.match;
+    (next === s.you ? b : a).send({ type: 'act', action: { type: 'rollRed' } });
+    state = await b.until((m) => m.match?.rev > rev);
+  }
+  const setter = state.match.players[state.match.setter].id === s.you ? b : a;
+  setter.send({ type: 'act', action: { type: 'goal', cubes: [0] }, rev: state.match.rev - 1 });
   assert.match((await setter.until(type('error'))).message, /just before you/);
 
   b.ws.terminate();

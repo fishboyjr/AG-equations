@@ -10,7 +10,7 @@
 //       as            'rem' or 'log' (sideways ÷), 'lcm' (√), 'gcf' (^),
 //                     'ten' (^) or 'eleven' (√)
 //   '(' ')' '!' '.'   written in, not cubes
-//   ' '               a gap between cubes, only while a Goal is being set
+//   ' '               a gap, which groups the cubes on each side of it
 // wild is the symbol that every wild cube stands for, or null.
 import { MAX_GOAL_CUBES, MAX_GOAL_DIGITS, MIN_SOLUTION_CUBES } from './config.js';
 import {
@@ -268,7 +268,61 @@ export function cubeProblem(mat, mode, { solution, goal, wild = null }) {
   return null;
 }
 
-function read(mat, mode, paper) {
+/**
+ * Replace gaps with the parentheses they stand for, separately inside each pair
+ * of parentheses already written: 2× 3+5 becomes 2×(3+5).
+ * Returns null if a gap splits a number.
+ */
+function expandGaps(tokens, mat, r, wild) {
+  if (!tokens.includes(' ')) return tokens;
+  const symbol = (t) => {
+    if (!t || isWritten(t)) return t;
+    const { face } = mat.cubes[cubeOf(t)];
+    return face === r.wild && wild ? wild : face;
+  };
+  const isOp = (item) => !!item && item.length === 1 && OPERATORS.has(symbol(item[0]));
+  const isDigit = (item) => !!item && item.length === 1 && typeof item[0] === 'number' && isNumeral(symbol(item[0]));
+  let at = 0;
+  let split = false;
+  // Reads one level. Items are lists of tokens: a cube, or a whole (group).
+  function level() {
+    const items = [];
+    const gaps = new Set();
+    for (; at < tokens.length && tokens[at] !== ')'; at++) {
+      if (tokens[at] === ' ') gaps.add(items.length);
+      else if (tokens[at] === '(') {
+        at++;
+        const inner = level();
+        items.push(at < tokens.length ? ['(', ...inner, ')'] : ['(', ...inner]);
+      } else items.push([tokens[at]]);
+    }
+    const isPrefix = (i) => ['√', r.factorsUpTo > 0 && '×'].includes(symbol(items[i][0])) && (i === 0 || isOp(items[i - 1]));
+    const edges = [0, ...[...gaps].filter((i) => i > 0 && i < items.length), items.length];
+    const out = [];
+    for (let n = 1; n < edges.length; n++) {
+      const [from, to] = [edges[n - 1], edges[n]];
+      if (from > 0 && isDigit(items[from - 1]) && isDigit(items[from])) split = true;
+      let [first, last] = [from, to - 1];
+      while (last >= first && isOp(items[last])) last--;
+      while (first <= last && isOp(items[first]) && !isPrefix(first)) first++;
+      const wrap = edges.length > 2 && items.slice(first, last + 1).some(isOp);
+      for (let i = from; i < to; i++) {
+        if (wrap && i === first) out.push('(');
+        out.push(...items[i]);
+        if (wrap && i === last) out.push(')');
+      }
+    }
+    return out;
+  }
+  const out = level();
+  // Leftovers follow an unmatched ")", which is reported as such later.
+  return split ? null : [...out, ...tokens.slice(at).filter((t) => t !== ' ')];
+}
+
+function read(mat, mode, given) {
+  const expand = (tokens) => expandGaps(tokens, mat, rulesOf(mat), given.wild ?? null);
+  const paper = { ...given, solution: expand(given.solution), goal: expand(given.goal) };
+  if (!paper.solution || !paper.goal) return { problem: 'A space cannot split a number.' };
   const problem = cubeProblem(mat, mode, paper);
   if (problem) return { problem };
   const r = rulesOf(mat);

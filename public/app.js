@@ -37,6 +37,7 @@ const store = {
 };
 let socket;
 let online = false;
+let version = null; // of the server this page came from
 let retry = 0;
 let clockSkew = 0;
 let S = null; // latest snapshot from the server
@@ -65,7 +66,10 @@ function connect() {
   };
   socket.onmessage = ({ data }) => {
     const msg = JSON.parse(data);
-    if (msg.type === 'error') toast(msg.message);
+    if (msg.type === 'version') {
+      if (version && version !== msg.version) location.reload();
+      version = msg.version;
+    } else if (msg.type === 'error') toast(msg.message);
     else if (msg.type === 'tables') {
       tables = msg.tables;
       if (!S) render();
@@ -102,7 +106,7 @@ let draft = {};
 function syncDraft() {
   const m = S.match;
   if (!m) return;
-  const stage = [m.shake, m.phase, m.writing?.mode, m.phase === 'play' ? m.turn : '', m.variations.length, m.players.length].join();
+  const stage = [m.shake, m.phase, m.writing?.mode, m.phase === 'play' ? m.turn : '', m.variations.length, m.opening.length, m.players.length].join();
   if (draft.stage !== stage) {
     draft = {
       stage,
@@ -295,9 +299,9 @@ function editorKeys(parens) {
     f.caret = Math.max(0, Math.min(f.tokens.length, f.caret + d));
   };
   const r = rulesOf(S.match);
-  const written = [...'()', r.factorial && '!', r.decimalGoal && draft.active === 'goal' && '.'].filter(Boolean);
+  const written = [...'()', ' ', r.factorial && '!', r.decimalGoal && draft.active === 'goal' && '.'].filter(Boolean);
   return h('div', { class: 'keys' },
-    parens ? written.map((t) => key(t, () => insert(t), WRITTEN[t])) : key('Space', () => insert(' ', draft.goal), 'space'),
+    parens ? written.map((t) => key(t === ' ' ? 'Space' : t, () => insert(t), WRITTEN[t])) : key('Space', () => insert(' ', draft.goal), 'space'),
     key('◀', step(-1), 'move left'), key('▶', step(1), 'move right'), key('⌫', () => erase(parens ? undefined : draft.goal), 'delete'));
 }
 
@@ -360,7 +364,7 @@ function cubeOptions() {
 // The writer's cubes, as handed in.
 function written(paper) {
   const m = S.match;
-  const side = (tokens) => tokens.map((t) => (isCube(t) ? cube(m.cubes[cubeOf(t)], { token: t }) : h('span', { class: 'paren' }, t)));
+  const side = (tokens) => tokens.map((t) => (isCube(t) ? cube(m.cubes[cubeOf(t)], { token: t }) : h('span', { class: t === ' ' ? 'space' : 'paren' }, t)));
   return [
     h('div', { class: 'written' }, paper.solution.length ? side(paper.solution) : 'nothing', h('span', { class: 'equals' }, '='), side(paper.goal)),
     paper.wild && h('span', {}, `Each ${rulesOf(m).wild} stands for ${paper.wild}.`),
@@ -396,6 +400,26 @@ function variationPicker() {
   ];
 }
 
+// The red cubes rolled to decide who sets the first Goal.
+function rollOffs() {
+  const m = S.match;
+  return m.opening.map(({ rollers, rolls }) => h('div', { class: 'rolls' }, rollers.map((id) => h('div', {},
+    rolls[id] ? cube({ id: `roll-${id}`, color: 'red', face: rolls[id] }) : h('span', { class: 'cube blank', role: 'img', 'aria-label': 'not rolled yet' }),
+    h('span', {}, id === S.you ? 'You' : nameOf(id))))));
+}
+
+function openingPanel() {
+  const { rollers, rolls } = S.match.opening.at(-1);
+  const mine = rollers.includes(S.you) && !(S.you in rolls);
+  const waiting = rollers.filter((id) => !(id in rolls)).map(nameOf);
+  return [
+    h('p', { class: 'say' }, 'The highest red cube sets the first Goal. + and − are worth less than 0.'),
+    rollOffs(),
+    mine ? h('div', { class: 'row' }, button('Roll a red cube', () => act({ type: 'rollRed' }), { class: 'btn primary', 'data-key': 'roll' }))
+      : h('p', { class: 'say' }, `Waiting for ${waiting.join(' and ')}.`),
+  ];
+}
+
 function inPlay() {
   const m = S.match;
   const all = [...DIVISIONS[m.division].always.map((id) => ({ id })), ...m.variations];
@@ -412,6 +436,7 @@ function headline() {
   const w = m.writing;
   const turnName = m.players[m.turn]?.name;
   switch (m.phase) {
+    case 'opening': return m.opening.length > 1 ? 'Tied. Roll again' : 'Who goes first?';
     case 'vary': return myTurn() ? 'Pick a variation' : `${turnName} is picking a variation`;
     case 'goal': return myTurn() ? 'Set the Goal' : `${turnName} is setting the Goal`;
     case 'vote': return `${nameOf(m.players[m.setter].id)} says there is no Goal`;
@@ -514,6 +539,7 @@ function resultPanel() {
 
 function panel() {
   const m = S.match;
+  if (m.phase === 'opening') return openingPanel();
   if (m.phase === 'vary') return myTurn() ? variationPicker() : h('p', { class: 'say' }, 'Look over the cubes while you wait.');
   if (m.phase === 'goal') {
     if (!myTurn()) return h('p', { class: 'say' }, 'Look over the cubes while you wait.');
@@ -521,12 +547,12 @@ function panel() {
     return [
       h('p', { class: 'say' }, draft.bonusOn && draft.bonus === null ? 'Tap the cube to send to Forbidden.' : 'Tap one to six cubes, in order. To group them like parentheses, leave a space: 2×\u00a0\u00a0\u00a03+5 means 2×(3+5).'),
       h('div', { class: 'equation' }, editor('goal', 'Goal', true)),
+      editorKeys(false),
       cubeOptions(),
       h('p', { class: 'problem' }, problem ?? ''),
       h('div', { class: 'row' },
         button('Set Goal', () => act({ type: 'goal', cubes: draft.goal.tokens, bonus: draft.bonus }), { class: 'btn primary', disabled: !draft.goal.tokens.length || !!problem || (draft.bonusOn && draft.bonus === null), 'data-key': 'set-goal' }),
         bonusControl(),
-        editorKeys(false),
         !draft.bonusOn && button('Declare no Goal', () => act({ type: 'noGoal' }), { class: 'btn quiet' })),
     ];
   }
@@ -663,8 +689,10 @@ function table() {
     h('section', { class: 'panel', 'aria-label': 'What to do' },
       h('div', { class: 'headline' }, h('h2', {}, headline()), h('time', { class: 'clock', id: 'clock' })),
       panel()),
-    inPlay(),
-    h('div', { class: 'mat' },
+    m.shake === 1 && ['vary', 'goal'].includes(m.phase) && h('section', { class: 'decided', 'aria-label': 'Who goes first' },
+      h('p', {}, `${m.setter === m.players.findIndex((p) => p.id === S.you) ? 'You' : m.players[m.setter].name} rolled highest and ${m.players[m.setter].id === S.you ? 'set' : 'sets'} the first Goal.`), rollOffs()),
+    m.cubes.length > 0 && inPlay(),
+    m.cubes.length > 0 && h('div', { class: 'mat' },
       h('section', { class: 'goal', 'aria-label': 'Goal' }, h('h3', {}, 'Goal'),
         h('div', { class: 'cubes' }, goalShown ? m.goal.map((id, i) => cube(m.cubes[id], { token: { c: id, ...m.goalTurns[id] }, class: m.goalGaps.includes(i) ? 'after-gap' : '' })) : h('span', { class: 'hint' }, 'Not set yet'))),
       zone('forbidden', 'Forbidden', 'Cannot be used'),
@@ -672,7 +700,7 @@ function table() {
       zone('required', 'Required', 'Must be used'),
       resources()),
     h('footer', { class: 'foot' },
-      h('details', { class: 'log', open: draft.logOpen, ontoggle: (e) => { draft.logOpen = e.target.open; } },
+      m.cubes.length > 0 && h('details', { class: 'log', open: draft.logOpen, ontoggle: (e) => { draft.logOpen = e.target.open; } },
         h('summary', {}, `Shake ${m.shake} of ${m.totalShakes}: moves so far`),
         h('ol', {}, m.log.map((line) => h('li', {}, line)))),
       h('div', { class: 'row' },
@@ -733,6 +761,13 @@ document.addEventListener('keydown', (e) => {
   const field = S.match.phase === 'goal' ? draft.goal : draft[draft.active];
   if (S.match.phase === 'goal') draft.active = 'goal';
   if (e.target.tagName === 'SELECT') return;
+  // The space bar leaves a gap, unless it is pressing a button other than a cube.
+  if (e.key === ' ' && (e.target === document.body || e.target.closest('.cube, .gap, .paren, .editor-label'))) {
+    e.preventDefault();
+    insert(' ', S.match.phase === 'goal' ? draft.goal : draft[draft.active]);
+    render();
+    return;
+  }
   const r = rulesOf(S.match);
   const writable = '()'.includes(e.key) || (e.key === '!' && r.factorial) || (e.key === '.' && r.decimalGoal && draft.active === 'goal');
   if (writable && S.match.phase === 'write') insert(e.key);

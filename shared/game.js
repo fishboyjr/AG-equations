@@ -21,18 +21,42 @@ export function createMatch(players, { rounds = 2, timeScale = 1, division = 'ba
     players: players.map(({ id, name }) => ({ id, name, score: 0 })),
     totalShakes: rounds * players.length,
     shake: 0,
-    setter: Math.floor(random() * players.length),
+    setter: 0,
     log: [],
+    opening: [],
   };
-  startShake(g, now, random);
+  clearMat(g);
+  g.phase = 'opening';
+  startRollOff(g, g.players.map((p) => p.id), now);
   return g;
 }
 
-function startShake(g, now, random) {
-  g.shake++;
-  g.cubes = COLORS.flatMap((color) => Array.from({ length: CUBES_PER_COLOR }, () => color))
-    .map((color, id) => ({ id, color, face: FACES[color][Math.floor(random() * 6)] }));
-  g.resources = g.cubes.map((c) => c.id);
+// Everyone rolls a red cube to decide who sets the first Goal. The highest digit
+// wins, + and − are worth less than 0, and players tied for the lead roll again.
+// opening holds each roll-off as { rollers, rolls: { id: face } }.
+function startRollOff(g, rollers, now) {
+  g.opening.push({ rollers, rolls: {} });
+  setClock(g, now, TIME.opening);
+}
+
+function rollRed(g, id, random) {
+  g.opening.at(-1).rolls[id] = FACES.red[Math.floor(random() * 6)];
+}
+
+function settleRollOff(g, now, random) {
+  const { rollers, rolls } = g.opening.at(-1);
+  if (rollers.some((id) => !(id in rolls))) return;
+  const worth = (id) => (/[0-9]/.test(rolls[id]) ? Number(rolls[id]) : -1);
+  const best = Math.max(...rollers.map(worth));
+  const leaders = rollers.filter((id) => worth(id) === best);
+  if (leaders.length > 1) return startRollOff(g, leaders, now);
+  g.setter = g.players.findIndex((p) => p.id === leaders[0]);
+  startShake(g, now, random);
+}
+
+function clearMat(g) {
+  g.cubes = [];
+  g.resources = [];
   g.forbidden = [];
   g.permitted = [];
   g.required = [];
@@ -40,6 +64,7 @@ function startShake(g, now, random) {
   g.goalTurns = {};
   g.goalGaps = [];
   g.variations = [];
+  g.picks = [];
   g.turn = g.setter;
   g.lastMover = null;
   g.writing = null;
@@ -48,6 +73,15 @@ function startShake(g, now, random) {
   g.passes = 0;
   g.result = null;
   g.ready = [];
+  g.overtime = false;
+}
+
+function startShake(g, now, random) {
+  g.shake++;
+  clearMat(g);
+  g.cubes = COLORS.flatMap((color) => Array.from({ length: CUBES_PER_COLOR }, () => color))
+    .map((color, id) => ({ id, color, face: FACES[color][Math.floor(random() * 6)] }));
+  g.resources = g.cubes.map((c) => c.id);
   g.log = [];
   say(g, `Shake ${g.shake}: ${g.players[g.setter].name} sets the Goal.`);
   g.picks = pickOrder(g);
@@ -126,6 +160,14 @@ export function act(g, playerId, action, now = Date.now(), random = Math.random)
 }
 
 const ACTIONS = {
+  rollRed(g, me, _action, now, random) {
+    must(g.phase === 'opening', 'The first Goal-setter is already decided.');
+    const { rollers, rolls } = g.opening.at(-1);
+    must(rollers.includes(me.id) && !(me.id in rolls), 'You have no roll to make.');
+    rollRed(g, me.id, random);
+    settleRollOff(g, now, random);
+  },
+
   vary(g, me, { variation, choice }, now) {
     must(g.phase === 'vary' && g.players[g.turn] === me, 'It is not your turn to pick a variation.');
     must(typeof variation === 'string' && DIVISIONS[g.division].choose.includes(variation), 'That variation is not played in this division.');
@@ -364,7 +406,11 @@ function grantExtra(g, now) {
 /** Handle an expired clock. Returns true if anything changed. */
 export function tick(g, now = Date.now(), random = Math.random) {
   if (g.deadline === null || now < g.deadline) return false;
-  if (['vary', 'goal', 'play'].includes(g.phase)) {
+  if (g.phase === 'opening') {
+    const { rollers, rolls } = g.opening.at(-1);
+    for (const id of rollers) if (!(id in rolls)) rollRed(g, id, random);
+    settleRollOff(g, now, random);
+  } else if (['vary', 'goal', 'play'].includes(g.phase)) {
     const slow = g.players[g.turn];
     if (g.phase === 'vary' && g.picks[0].optional) {
       g.picks.shift();
@@ -412,6 +458,12 @@ export function removePlayer(g, id, now = Date.now(), random = Math.random) {
   if (at < 0 || g.phase === 'over') return;
   const [gone] = g.players.splice(at, 1);
   g.rev++;
+  if (g.phase === 'opening' && g.players.length >= MIN_PLAYERS) {
+    const current = g.opening.at(-1);
+    current.rollers = current.rollers.filter((other) => other !== id);
+    delete current.rolls[id];
+    return settleRollOff(g, now, random);
+  }
   const between = g.phase === 'result';
   if (at < g.setter || (between && !g.void && at === g.setter)) g.setter--;
   if (between && g.void) g.setter %= g.players.length || 1;

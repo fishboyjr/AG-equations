@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -31,6 +32,10 @@ function loadFiles() {
 export function createServer() {
   const files = loadFiles();
   const rooms = new Rooms();
+  // Lets a page that outlives an update notice and reload itself.
+  const hash = createHash('sha256');
+  for (const { body } of files.values()) hash.update(body);
+  const version = hash.digest('hex').slice(0, 12);
 
   const server = http.createServer((req, res) => {
     const path = req.url.split('?')[0];
@@ -111,6 +116,7 @@ export function createServer() {
 
   wss.on('connection', (socket) => {
     Object.assign(socket, { room: null, seat: null, alive: true, budget: 40 });
+    send(socket, { type: 'version', version });
     broadcastTables(socket);
     socket.on('pong', () => { socket.alive = true; });
     socket.on('error', () => socket.terminate());

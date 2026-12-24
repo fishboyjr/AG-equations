@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatch, act, tick, removePlayer, view, RuleError } from '../shared/game.js';
+import { begin } from './begin.js';
 import { FACES } from '../shared/config.js';
 
 const PEOPLE = [{ id: 'a', name: 'Ada' }, { id: 'b', name: 'Bo' }, { id: 'c', name: 'Cy' }];
 
 // A match whose first cubes show the given faces. Player a sets the Goal.
 function match(n, faces, opts) {
-  const g = createMatch(PEOPLE.slice(0, n), { rounds: 2, ...opts }, 0, () => 0);
+  const g = begin(PEOPLE.slice(0, n), { rounds: 2, ...opts });
   faces.forEach((f, i) => { g.cubes[i].face = f; });
   return g;
 }
@@ -25,7 +26,7 @@ const setGoal = (n) => {
 };
 
 test('24 cubes, six per color, showing faces of their color', () => {
-  const g = createMatch(PEOPLE);
+  const g = begin(PEOPLE);
   assert.equal(g.cubes.length, 24);
   for (const color of Object.keys(FACES)) {
     assert.equal(FACES[color].length, 6);
@@ -210,5 +211,49 @@ test('leaving: three players carry on, two players finish', () => {
   removePlayer(g, 'a', 0, () => 0);
   assert.deepEqual([g.phase, g.shake, g.players[g.setter].id], ['goal', 1, 'b']);
   removePlayer(g, 'c', 0);
+  assert.equal(g.phase, 'over');
+});
+
+test('a red cube decides who sets the first Goal', () => {
+  const [ZERO, THREE, PLUS, MINUS] = [0, 3, 4, 5].map((i) => () => i / 6);
+  const roll = (g, id, random) => act(g, id, { type: 'rollRed' }, 0, random);
+  const setter = (g) => g.players[g.setter].id;
+
+  let g = createMatch(PEOPLE, {}, 0);
+  refused(() => go(g, 'a', 'goal', { cubes: [0] }), /not your turn/);
+  roll(g, 'a', PLUS);
+  refused(() => roll(g, 'a', THREE), /no roll/);
+  roll(g, 'b', ZERO);
+  roll(g, 'c', MINUS);
+  assert.deepEqual([g.phase, g.shake, setter(g)], ['goal', 1, 'b'], '0 beats + and −');
+
+  // Tied leaders roll again; everyone rolling signs is a tie too.
+  g = createMatch(PEOPLE, {}, 0);
+  roll(g, 'a', THREE);
+  roll(g, 'b', ZERO);
+  roll(g, 'c', THREE);
+  assert.deepEqual([g.phase, g.opening.at(-1).rollers], ['opening', ['a', 'c']]);
+  refused(() => roll(g, 'b', THREE), /no roll/);
+  roll(g, 'a', PLUS);
+  roll(g, 'c', MINUS);
+  assert.deepEqual(g.opening.at(-1).rollers, ['a', 'c']);
+  roll(g, 'c', ZERO);
+  roll(g, 'a', PLUS);
+  assert.equal(setter(g), 'c');
+
+  // Whoever does not roll in time has it done for them.
+  g = createMatch(PEOPLE.slice(0, 2), {}, 0);
+  roll(g, 'a', ZERO);
+  assert.ok(tick(g, 30_000, THREE));
+  assert.deepEqual([g.phase, setter(g)], ['goal', 'b']);
+
+  // Leaving during the roll-off.
+  g = createMatch(PEOPLE, {}, 0);
+  roll(g, 'a', ZERO);
+  roll(g, 'b', THREE);
+  removePlayer(g, 'c', 0);
+  assert.deepEqual([g.phase, setter(g)], ['goal', 'b']);
+  g = createMatch(PEOPLE.slice(0, 2), {}, 0);
+  removePlayer(g, 'a', 0);
   assert.equal(g.phase, 'over');
 });

@@ -23,6 +23,7 @@ export const MAX_SOLUTION_DIGITS = 1;
 
 // Seconds (section XI-A).
 export const TIME = {
+  opening: 30, // to roll a red cube for the first Goal; then it is rolled for you
   roll: 60, // looking over the cubes, added to the first variation pick
   vary: 15,
   goal: 120,

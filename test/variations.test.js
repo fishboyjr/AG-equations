@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { judge, goalProblem, goalTokens, splitGoal, usesOf } from '../shared/equation.js';
 import { variationProblem, DIVISIONS, describe } from '../shared/variations.js';
-import { createMatch, act, tick, RuleError } from '../shared/game.js';
+import { begin } from './begin.js';
+import { act, tick, RuleError } from '../shared/game.js';
 
 // Build a mat from text. A cube is a face with optional marks after it:
 //   7/ sideways   7~ upside down   7e exponent   1p2 power of the base
@@ -12,8 +13,8 @@ import { createMatch, act, tick, RuleError } from '../shared/game.js';
 function check(solution, goal, { division = 'elementary', v = {}, wild = null } = {}) {
   const cubes = [];
   const named = {};
-  const read = (text) => (text.match(/[()!.]|[0-9+\-×÷^√](?:=[a-z])?(?:p-?\d+|[/~erlLGTE])*/g) ?? []).map((part) => {
-    if ('()!.'.includes(part)) return part;
+  const read = (text) => (text.match(/[()!. ]|[0-9+\-×÷^√](?:=[a-z])?(?:p-?\d+|[/~erlLGTE])*/g) ?? []).map((part) => {
+    if ('()!. '.includes(part)) return part;
     const [, face, , name, marks] = part.match(/^(.)(=(.))?(.*)$/);
     let id = named[name];
     if (id === undefined) {
@@ -54,7 +55,7 @@ right('1÷3/', '3', { v: { sideways: true } }); // (rulebook)
 right('0-(6×2~)', '12', { v: { upsideDown: true } });
 right('4-2/~', '5-2/', { division: J });
 wrong('3+2/', '5', {}, /cannot be turned/);
-wrong('6 2~', '4', { v: { upsideDown: true } });
+wrong('62~', '4', { v: { upsideDown: true } });
 // 0 wild
 right('(0×6)-0', '15', { v: { wild: true }, wild: '3' }); // (rulebook)
 right('(8×5)+0', '40', { v: { wild: true }, wild: '2' }); // (rulebook)
@@ -73,8 +74,8 @@ right('(3!+2!)+1!', '9', { v: { factorial: true, multipleOps: true } });
 wrong('5!+1', '120', { division: J, v: { factorial: true, multipleOfK: 6 } });
 wrong('5+1', '3!', { division: J, v: { factorial: true, multipleOfK: 6 } }, /cannot be put in the Goal/);
 // Multiple operations, three operations
-right('(2+=a 3)+=a 4', '9', { v: { multipleOps: true } });
-wrong('(2+=a 3)+=a 4', '9', {}, /used twice/);
+right('(2+=a3)+=a4', '9', { v: { multipleOps: true } });
+wrong('(2+=a3)+=a4', '9', {}, /used twice/);
 wrong('2=a+2=a', '4', { v: { multipleOps: true } }, /used twice/);
 wrong('(2+3)+4', '9', { v: { threeOps: true } }, /three operation/);
 right('((2+3)+4)-1', '8', { v: { threeOps: true } });
@@ -134,7 +135,7 @@ wrong('9×9', '125', { division: S, v: { decimalGoal: true } }, /at most 2/);
 
 const PEOPLE = [{ id: 'a', name: 'Ada' }, { id: 'b', name: 'Bo' }, { id: 'c', name: 'Cy' }];
 const start = (n, division, faces = []) => {
-  const g = createMatch(PEOPLE.slice(0, n), { division }, 0, () => 0);
+  const g = begin(PEOPLE.slice(0, n), { division });
   // Every cube shows 0 or 4 or 7 until told otherwise.
   faces.forEach((f, i) => { g.cubes[i].face = f; });
   return g;
@@ -260,3 +261,17 @@ test('a hostile Goal is judged quickly', () => {
   check('1+1', `99^99!!^9${'√'.repeat(80)}9`, { division: M, v: { factorial: true, multipleOps: true } });
   assert.ok(Date.now() - began < 1500, `took ${Date.now() - began}ms`);
 });
+
+// Spaces group a written Equation as they do a Goal
+right('2× 3+5', '16');
+right('2×3 +5', '11');
+right('5+4 × 1+2', '27');
+right('( 9- 4+2 )+1', '4');
+right('(9- 4+2)+1', '4');
+right('4+ √9', '7');
+right('9-2', '2×3 +1');
+right('7+9', '2× 3+5');
+wrong('2×3+5', '16', {}, /more than one way/);
+wrong('1 2-3', '9', { v: { twoDigit: true } }, /cannot split/);
+wrong('(2× 3+5', '16', {}, /parentheses do not match/);
+wrong('2)× 3+5', '16', {}, /parentheses do not match/);
