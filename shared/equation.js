@@ -200,7 +200,7 @@ export function goalProblem(given, mat) {
     const { face } = mat.cubes[cubeOf(t)];
     return isNumeral(face) && face !== r.wild;
   };
-  if (gaps.some((i) => isPlainDigit(tokens[i - 1]) && isPlainDigit(tokens[i]))) return 'A space cannot split a number.';
+  if (gaps.some((i) => isPlainDigit(tokens[i - 1]) && isPlainDigit(tokens[i]))) return 'A space cannot split a number or stand for ×. Use × to multiply.';
   const grouped = goalTokens({
     ...mat,
     goal: tokens.map(cubeOf),
@@ -322,7 +322,7 @@ function expandGaps(tokens, mat, r, wild) {
 function read(mat, mode, given) {
   const expand = (tokens) => expandGaps(tokens, mat, rulesOf(mat), given.wild ?? null);
   const paper = { ...given, solution: expand(given.solution), goal: expand(given.goal) };
-  if (!paper.solution || !paper.goal) return { problem: 'A space cannot split a number.' };
+  if (!paper.solution || !paper.goal) return { problem: 'A space cannot split a number or stand for ×. Use × to multiply.' };
   const problem = cubeProblem(mat, mode, paper);
   if (problem) return { problem };
   const r = rulesOf(mat);

@@ -277,3 +277,10 @@ wrong('2×3+5', '16', {}, /The Solution is 11/);
 wrong('1 2-3', '9', { v: { twoDigit: true } }, /cannot split/);
 wrong('(2× 3+5', '16', {}, /parentheses do not match/);
 wrong('2)× 3+5', '16', {}, /parentheses do not match/);
+
+// Parentheses never multiply by themselves
+right('2×(5-1)', '8');
+for (const s of ['2(5-1)', '(5-1)2', '(4-2)(5-1)', '2 5-1', '5-1 (4-2)']) wrong(s, '8', {}, /Use × to multiply/);
+wrong('2×4', '2(5-1)', {}, /Goal: .*Use × to multiply/);
+wrong('3!(5-1)', '8', { v: { factorial: true } }, /Use × to multiply/);
+wrong('2×', '8', {}, /not a complete expression/);

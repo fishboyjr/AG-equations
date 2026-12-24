@@ -219,6 +219,15 @@ function lex(symbols, maxDigits, base) {
   return { toks };
 }
 
+// Why toks is not an expression. Multiplication is never implied: 2(5−1) needs its ×.
+function incomplete(toks) {
+  const implied = toks.some((t, i) => {
+    const before = toks[i - 1];
+    return before && (before.num || before.sym === ')' || before.sym === '!') && (t.num || t.sym === '(');
+  });
+  return implied ? 'An operation sign is missing. Use × to multiply.' : 'It is not a complete expression.';
+}
+
 /**
  * Returns { ok: false, error } if symbols are not a legal expression, otherwise
  * { ok: true, values, undefinedGrouping } with one entry per distinct value.
@@ -330,7 +339,7 @@ export function evaluate(symbols, {
 
   try {
     const res = parse(0, toks.length - 1);
-    if (!res) return fail('It is not a complete expression.');
+    if (!res) return fail(incomplete(toks));
     return { ok: true, values: [...res.vals.values()], undefinedGrouping: res.undef };
   } catch (e) {
     if (e instanceof TooComplex) return fail('It is too large or ambiguous to evaluate. Add parentheses.');
@@ -437,7 +446,7 @@ export function standardValue(symbols, { maxDigits = 1, base = 10, factorsUpTo =
     if (at < toks.length) throw new SyntaxError();
     return { ok: true, value };
   } catch (e) {
-    if (e instanceof SyntaxError) return fail('It is not a complete expression.');
+    if (e instanceof SyntaxError) return fail(incomplete(toks));
     if (e instanceof Undefined) return fail('It has no defined value.');
     if (e instanceof TooComplex) return fail('It is too large to work out.');
     throw e;
