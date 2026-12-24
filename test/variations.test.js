@@ -243,3 +243,20 @@ test('which cubes a space holds together', () => {
   assert.equal(written('1+2 × 3+4'), '(1+2)×(3+4)');
   assert.equal(written('× 7^9+3', { variations: [{ id: 'factors' }] }), '×(7^9+3)'); // (rulebook)
 });
+
+// The writer does not have to group the Goal, only the Solution.
+right('7+9', '2×3+5');
+right('4+7', '2×3+5');
+wrong('4+8', '2×3+5', {}, /but the Goal is (11 or 16|16 or 11)/);
+right('8-5', '√4+5');
+right('5+1', '3!÷2+1×3', { v: { factorial: true } });
+wrong('2×3+5', '4×4', {}, /more than one way/);
+right('9+2', '2×2+1', { division: M, v: { multipleOfK: 6 } }); // 2×2+1 is 5
+
+test('a hostile Goal is judged quickly', () => {
+  const began = Date.now();
+  check('1+1', '9!^9!^9!', { v: { factorial: true, multipleOps: true } });
+  check('1+1', '99^99^99', { division: M, v: { factorial: true } });
+  check('1+1', `99^99!!^9${'√'.repeat(80)}9`, { division: M, v: { factorial: true, multipleOps: true } });
+  assert.ok(Date.now() - began < 1500, `took ${Date.now() - began}ms`);
+});

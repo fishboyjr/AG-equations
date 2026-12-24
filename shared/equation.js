@@ -279,9 +279,17 @@ function read(mat, mode, paper) {
     if (side === 'solution' && r.threeOps && symbols.filter((s) => s === '!' || OPERATORS.has(s)).length < 3) {
       return { problem: 'The Solution needs at least three operation signs.' };
     }
-    const res = singleValue(symbols, options(r, digits));
-    if (!res.ok) return { problem: `${name}: ${res.error}` };
-    sides[side] = res.value;
+    if (side === 'solution') {
+      const res = singleValue(symbols, options(r, digits));
+      if (!res.ok) return { problem: `${name}: ${res.error}` };
+      sides.solution = res.value;
+    } else {
+      // The writer need not group the Goal: any reading of it will do.
+      const res = evaluate(symbols, { ...options(r, digits), anyInterpretation: true });
+      if (!res.ok) return { problem: `${name}: ${res.error}` };
+      if (!res.values.length) return { problem: `${name}: It has no defined value.` };
+      sides.goals = res.values;
+    }
   }
   return { rules: r, ...sides };
 }
@@ -291,15 +299,18 @@ export const writingProblem = (mat, mode, paper) => read(mat, mode, paper).probl
 
 /** Full verdict: { correct, reason }. */
 export function judge(mat, mode, paper) {
-  const { problem, rules: r, solution, goal } = read(mat, mode, paper);
+  const { problem, rules: r, solution, goals } = read(mat, mode, paper);
   if (problem) return { correct: false, reason: problem };
-  const [s, g] = [formatValue(solution), formatValue(goal)];
+  const s = formatValue(solution);
+  const list = goals.slice(0, 4).map(formatValue).join(' or ') + (goals.length > 4 ? ' or others' : '');
   const ten = r.base === 10 ? '' : ' in base ten';
-  if (r.goalLimit && Math.abs(toNumber(goal)) > r.goalLimit) return { correct: false, reason: `The Goal is ${g}${ten}, beyond the limit of ${r.goalLimit}.` };
+  const allowed = goals.filter((v) => !r.goalLimit || Math.abs(toNumber(v)) <= r.goalLimit);
+  if (!allowed.length) return { correct: false, reason: `The Goal is ${list}${ten}, beyond the limit of ${r.goalLimit}.` };
   if (r.k) {
-    const correct = differByMultiple(solution, goal, r.k);
-    return { correct, reason: `The Solution is ${s} and the Goal is ${g}${ten}, which ${correct ? 'differ' : 'do not differ'} by a multiple of ${r.k}.` };
+    const match = allowed.find((v) => differByMultiple(solution, v, r.k));
+    const correct = match !== undefined;
+    return { correct, reason: `The Solution is ${s} and the Goal is ${correct ? formatValue(match) : list}${ten}, which ${correct ? 'differ' : 'do not differ'} by a multiple of ${r.k}.` };
   }
-  if (sameValue(solution, goal)) return { correct: true, reason: `Both sides equal ${s}${ten}.` };
-  return { correct: false, reason: `The Solution is ${s}, but the Goal is ${g}${ten}.` };
+  if (allowed.some((v) => sameValue(solution, v))) return { correct: true, reason: `Both sides equal ${s}${ten}.` };
+  return { correct: false, reason: `The Solution is ${s}, but the Goal is ${list}${ten}.` };
 }

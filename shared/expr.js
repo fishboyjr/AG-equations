@@ -265,7 +265,9 @@ export function evaluate(symbols, {
           const v = fn(a, b);
           res.vals.set(key(v), v);
         } catch (e) {
-          if (!(e instanceof Undefined)) throw e;
+          // When any reading will do, one that is too large to work out is skipped.
+          const skip = e instanceof Undefined || (anyInterpretation && e instanceof TooComplex);
+          if (!skip) throw e;
           res.undef = true;
         }
       }
