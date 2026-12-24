@@ -530,10 +530,15 @@ function resultPanel() {
     ];
   }
   const ready = m.ready.includes(S.you);
+  const others = m.players.filter((p) => p.id !== S.you);
+  const waiting = others.filter((p) => !m.ready.includes(p.id)).map((p) => p.name).join(' and ');
+  const done = others.filter((p) => m.ready.includes(p.id)).map((p) => p.name);
+  const news = done.length > 0 && `${done.join(' and ')} ${done.length > 1 ? 'are' : 'is'} ready for the next shake.`;
   return [
     equations,
+    news && h('p', { class: 'say' }, h('b', {}, news)),
     h('div', { class: 'row' },
-      button(ready ? 'Waiting for the others' : 'Next shake', () => act({ type: 'ready' }), { class: 'btn primary', disabled: ready, 'data-key': 'ready' })),
+      button(ready ? `Waiting for ${waiting}` : 'Next shake', () => act({ type: 'ready' }), { class: 'btn primary', disabled: ready, 'data-key': 'ready' })),
   ];
 }
 
@@ -684,6 +689,7 @@ function table() {
           h('span', { class: 'who' }, p.name, p.id === S.you && ' (you)'),
           h('span', { class: 'score' }, String(p.score).replace('-', '−')),
           won !== undefined && won !== null && h('span', { class: 'won' }, `+${won}`),
+          m.phase === 'result' && m.ready.includes(p.id) && h('span', { class: 'ready' }, '✓ Ready'),
           removable(S.seats.find((s) => s.id === p.id)));
       })),
     h('section', { class: 'panel', 'aria-label': 'What to do' },

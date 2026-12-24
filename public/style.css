@@ -129,6 +129,7 @@ button.cube:hover { transform: translateY(-2px); box-shadow: 0 7px 0 var(--side)
 .who { overflow: hidden; text-overflow: ellipsis; }
 .score { font-size: 1.7rem; font-weight: 700; line-height: 1.1; }
 .won { font-weight: 700; }
+.ready { background: var(--ink); color: #fff; border-radius: 6px; padding: 1px 8px; font-weight: 700; }
 .panel { background: var(--ink); color: #fff; border-radius: 14px; padding: 16px 18px; display: grid; gap: 12px; }
 .panel :focus-visible { outline-color: var(--box); }
 .panel .btn.primary { background: var(--box); border-color: var(--box); color: var(--ink); }
