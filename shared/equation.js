@@ -351,6 +351,14 @@ function read(mat, mode, given) {
   return { rules: r, ...sides };
 }
 
+/** The whole numbers a Goal written this way can equal, as ordinary numbers. */
+export function goalReadings(mat, goal, wild = null) {
+  const r = rulesOf(mat);
+  const { symbols } = resolve(goal, mat, r, wild);
+  const res = symbols && evaluate(symbols, { ...options(r, MAX_GOAL_DIGITS), anyInterpretation: true });
+  return res?.ok ? res.values.filter(isWholeNumber).map(toNumber).filter((v) => !r.goalLimit || v <= r.goalLimit) : [];
+}
+
 /** Problems with how the Equation is written, without revealing its value. */
 export const writingProblem = (mat, mode, paper) => read(mat, mode, paper).problem ?? null;
 

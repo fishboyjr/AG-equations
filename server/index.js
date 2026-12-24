@@ -105,8 +105,9 @@ export function createServer() {
     }
     switch (msg.type) {
       case 'start': rooms.start(room, seat); break;
+      case 'addAI': rooms.addAI(room, seat); break;
       case 'act': rooms.act(room, seat, msg); break;
-      case 'remove': rooms.remove(room, msg.id); break;
+      case 'remove': rooms.remove(room, seat, msg.id); break;
       case 'leave':
         rooms.leave(room, seat);
         socket.room = socket.seat = null;

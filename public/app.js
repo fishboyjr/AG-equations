@@ -536,10 +536,11 @@ function resultPanel() {
     return [
       h('p', { class: 'say' }, m.result.headline, ' ', h('b', {}, winners.length > 1 ? `${winners.map((p) => p.name).join(' and ')} tie.` : `${winners[0].name} wins with ${winners[0].score}.`)),
       equations,
+      S.host === S.you && cannotStart() && h('p', { class: 'say' }, cannotStart()),
       h('div', { class: 'row' },
-        S.host === S.you && S.seats.length > 1
-          ? button('Play again', () => send({ type: 'start' }), { class: 'btn primary' })
-          : S.seats.length > 1 && h('p', { class: 'say' }, 'The host can start another game.'),
+        S.host === S.you
+          ? [button('Play again', () => send({ type: 'start' }), { class: 'btn primary', disabled: !!cannotStart(), 'data-key': 'again' }), addAI()]
+          : h('p', { class: 'say' }, 'The host can start another game.'),
         button('Leave table', leave, { class: 'btn quiet' })),
     ];
   }
@@ -634,7 +635,7 @@ function home() {
         h('span', { class: 'paren' }, '('), face('green', '5'), face('red', '+'), face('blue', '2'), h('span', { class: 'paren' }, ')'), face('blue', '×'), face('red', '3'),
         h('span', { class: 'equals' }, '='), face('blue', '2'), face('red', '1')),
       h('h1', {}, 'Equations'),
-      h('p', {}, 'The Academic Games math strategy game, online for two or three players.'),
+      h('p', {}, 'The Academic Games math strategy game, online with friends or AI players.'),
       button('How to play', () => rules.showModal(), { class: 'btn quiet' })),
     h('div', { class: 'sheet' },
       h('label', { class: 'field' }, 'Your name',
@@ -685,6 +686,26 @@ function movedAway() {
       }, { class: 'btn primary', 'data-key': 'play-here' }))));
 }
 
+// Two people, three people, or a table of three with one or two AI players.
+function cannotStart() {
+  const ai = S.seats.filter((s) => s.ai).length;
+  if (S.seats.length === MAX_PLAYERS) return null;
+  if (ai) return 'A game with an AI player needs three players. Add another AI player or invite someone.';
+  return S.seats.length < 2 ? 'Invite someone, or add two AI players.' : null;
+}
+
+const addAI = () => S.host === S.you && S.seats.length < MAX_PLAYERS
+  && button('Add AI player', () => send({ type: 'addAI' }), { 'data-key': 'add-ai' });
+
+function seatList() {
+  const empty = MAX_PLAYERS - S.seats.length;
+  const optional = empty === 1 && !cannotStart();
+  return h('ul', { class: 'seats' }, S.seats.map((s) => h('li', {}, h('b', {}, s.name),
+    s.ai ? ` plays at ${DIVISIONS[S.division].name} level` : `${s.id === S.you ? ' (you)' : ''}${s.id === S.host ? ' is hosting' : ''}`,
+    s.ai && S.host === S.you ? button('Remove', () => send({ type: 'remove', id: s.id }), { class: 'btn small', 'aria-label': `Remove ${s.name}` }) : removable(s))),
+  Array.from({ length: empty }, () => h('li', { class: 'empty' }, optional ? 'Optional third player' : 'Waiting for a player')));
+}
+
 function lobby() {
   const link = `${location.origin}/?table=${S.code}`;
   const host = S.host === S.you;
@@ -700,11 +721,12 @@ function lobby() {
             toast('Link copied.');
           } catch { app.querySelector('.link').select(); }
         }, { 'data-key': 'copy' })),
-      h('ul', { class: 'seats' }, S.seats.map((s) => h('li', {}, h('b', {}, s.name), s.id === S.you ? ' (you)' : '', s.id === S.host ? ' is hosting' : '', removable(s))),
-        Array.from({ length: MAX_PLAYERS - S.seats.length }, (_, i) => h('li', { class: 'empty' }, S.seats.length + i < 2 ? 'Waiting for a player' : 'Optional third player'))),
+      seatList(),
+      host && cannotStart() && h('p', { class: 'say' }, cannotStart()),
       h('div', { class: 'row' },
-        host ? button('Start game', () => send({ type: 'start' }), { class: 'btn primary', disabled: S.seats.length < 2, 'data-key': 'start' })
+        host ? button('Start game', () => send({ type: 'start' }), { class: 'btn primary', disabled: !!cannotStart(), 'data-key': 'start' })
           : h('p', { class: 'say' }, 'The host starts the game.'),
+        addAI(),
         button('Leave table', leave, { class: 'btn quiet' }))));
 }
 

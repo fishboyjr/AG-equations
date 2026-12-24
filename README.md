@@ -23,10 +23,11 @@ To put it online, run the included `Dockerfile` on any host that supports WebSoc
 | `shared/expr.js` | Evaluates expressions exactly: PEMDAS for Solutions, every possible grouping for Goals |
 | `shared/equation.js` | Checks a written Equation against the mat |
 | `shared/game.js` | The match as a state machine, with no I/O |
+| `server/ai.js`, `server/solver.js` | The AI players: what they decide, and how they find Solutions |
 | `server/` | Tables, seats, reconnecting and the WebSocket server, which decides every move |
 | `public/` | The browser client, with no build step |
 
-A computer opponent can be added as another seat: read `view(match, id)`, then call `act(match, id, action)`.
+AI players sit in ordinary seats. They read `view(match, id)` and call `act(match, id, action)`, like a person's browser does. `SKILLS` in `server/ai.js` sets how well they play in each division. A game has two people, or three players of whom one or two may be AI.
 
 ## Rules
 
@@ -43,4 +44,4 @@ Differences from tournament play:
 - Basic allows fractions, negative numbers and irrational roots. Elementary applies its whole-number rule for powers and roots.
 - The Junior and Senior ban on some number-of-factors Goals is not enforced.
 
-Not built yet: the Senior Imaginary variation, the even-year variations (Average, Smallest Prime, Percent, Decimal Point), and computer opponents.
+Not built yet: the Senior Imaginary variation, the even-year variations (Average, Smallest Prime, Percent, Decimal Point).
