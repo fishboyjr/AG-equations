@@ -2,7 +2,7 @@
 // rules themselves are in shared/game.js.
 import { randomBytes, randomInt } from 'node:crypto';
 import { MAX_PLAYERS, MIN_PLAYERS } from '../shared/config.js';
-import { DIVISIONS } from '../shared/variations.js';
+import { DIVISIONS, PICKING } from '../shared/variations.js';
 import { createMatch, act, tick, removePlayer, view, RuleError } from '../shared/game.js';
 
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // no I, L or O
@@ -29,7 +29,7 @@ export class Rooms {
     this.rooms = new Map();
   }
 
-  create({ name, open, rounds, relaxed, division }) {
+  create({ name, open, rounds, relaxed, division, picking }) {
     need(this.rooms.size < MAX_ROOMS, 'The server is full. Try again later.');
     const person = cleanName(name);
     let code;
@@ -41,6 +41,7 @@ export class Rooms {
       rounds: [1, 2, 3].includes(rounds) ? rounds : 2,
       relaxed: relaxed === true,
       division: typeof division === 'string' && Object.hasOwn(DIVISIONS, division) ? division : 'basic',
+      picking: typeof picking === 'string' && Object.hasOwn(PICKING, picking) ? picking : 'one',
       seats: [],
       match: null,
       emptySince: null,
@@ -96,7 +97,7 @@ export class Rooms {
     need(room.seats[0] === seat, 'Only the host can start the game.');
     need(!playing(room), 'The game has already started.');
     need(room.seats.length >= MIN_PLAYERS, 'You need at least one other player.');
-    room.match = createMatch(room.seats, { rounds: room.rounds, timeScale: room.relaxed ? 3 : 1, division: room.division }, this.clock(), random);
+    room.match = createMatch(room.seats, { rounds: room.rounds, timeScale: room.relaxed ? 3 : 1, division: room.division, picking: room.picking }, this.clock(), random);
   }
 
   act(room, seat, { action, rev }) {
@@ -143,7 +144,7 @@ export class Rooms {
     return [...this.rooms.values()]
       .filter((r) => r.open && !r.match && r.seats.length < MAX_PLAYERS && r.seats.some((s) => s.socket))
       .slice(0, 50)
-      .map((r) => ({ code: r.code, players: r.seats.map((s) => s.name), rounds: r.rounds, relaxed: r.relaxed, division: r.division }));
+      .map((r) => ({ code: r.code, players: r.seats.map((s) => s.name), rounds: r.rounds, relaxed: r.relaxed, division: r.division, picking: r.picking }));
   }
 
   snapshot(room, seat) {
@@ -157,6 +158,7 @@ export class Rooms {
       rounds: room.rounds,
       relaxed: room.relaxed,
       division: room.division,
+      picking: room.picking,
       host: room.seats[0].id,
       seats: room.seats.map((s) => ({ id: s.id, name: s.name, removableAt: s.socket ? null : s.awaySince + REMOVABLE_AFTER })),
       match: room.match && view(room.match, seat.id),

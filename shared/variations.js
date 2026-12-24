@@ -65,6 +65,13 @@ export const DIVISIONS = {
   senior: { name: 'Senior', note: 'grade 12 and below', always: ['sideways', 'upsideDown'], choose: [...JUNIOR, 'decimalGoal', 'log'] },
 };
 
+// How many variations players pick each shake. A table chooses one of these.
+export const PICKING = {
+  one: { name: 'One each', note: 'every player picks one' },
+  off: { name: 'Off', note: 'nobody picks' },
+  official: { name: 'Tournament', note: 'with two players, the second picks two' },
+};
+
 /** A variation as one division words it. */
 export function describe(id, division) {
   const v = VARIATIONS[id];

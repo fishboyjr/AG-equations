@@ -302,3 +302,18 @@ test('only a Goal that can equal a whole number may be set', () => {
   // The writer decides what a wild cube is, so the Goal may yet turn out whole.
   assert.equal(problem('7÷0', [{ id: 'wild' }]), null);
 });
+
+test('a table chooses how many variations are picked', () => {
+  const PEOPLE = [{ id: 'a', name: 'Ada' }, { id: 'b', name: 'Bo' }, { id: 'c', name: 'Cy' }];
+  const picks = (n, division, picking) => begin(PEOPLE.slice(0, n), { division, picking }).picks.map((p) => p.player).join('');
+  for (const division of ['elementary', 'middle', 'junior', 'senior']) {
+    assert.equal(picks(2, division, 'one'), '01', division);
+    assert.equal(picks(3, division, 'one'), '012', division);
+    assert.equal(begin(PEOPLE, { division, picking: 'off' }).phase, 'goal', division);
+  }
+  assert.equal(picks(2, 'elementary', 'official'), '011');
+  assert.equal(begin(PEOPLE, { division: 'basic', picking: 'one' }).phase, 'goal');
+});
+// Turning picking off leaves the division's own number rules in place
+wrong('(√7)×(√7)', '7', {}, /no defined value/);
+right('(5÷2)×4', '6+4');

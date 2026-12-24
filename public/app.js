@@ -1,5 +1,5 @@
 import { writingProblem, goalProblem, goalTokens, usesOf, turnsOf, cubesIn, cubeOf } from '/shared/equation.js';
-import { DIVISIONS, describe, labelOf, variationProblem, rulesOf, wildMeanings } from '/shared/variations.js';
+import { DIVISIONS, PICKING, describe, labelOf, variationProblem, rulesOf, wildMeanings } from '/shared/variations.js';
 import { MAX_PLAYERS, POINTS } from '/shared/config.js';
 
 const app = document.getElementById('app');
@@ -43,7 +43,7 @@ let retry = 0;
 let clockSkew = 0;
 let S = null; // latest snapshot from the server
 let tables = [];
-let homeDraft = { name: store.get('name') ?? '', code: new URLSearchParams(location.search).get('table') ?? '', open: false, rounds: 2, relaxed: true, division: DIVISIONS[store.get('division')] ? store.get('division') : 'basic' };
+let homeDraft = { name: store.get('name') ?? '', code: new URLSearchParams(location.search).get('table') ?? '', open: false, rounds: 2, relaxed: true, division: DIVISIONS[store.get('division')] ? store.get('division') : 'basic', picking: PICKING[store.get('picking')] ? store.get('picking') : 'one' };
 
 function send(message) {
   if (socket?.readyState === 1) socket.send(JSON.stringify(message));
@@ -385,7 +385,7 @@ function variationPicker() {
   const m = S.match;
   const { optional } = m.picks[0];
   const required = m.picks.filter((p) => p.player === m.turn && !p.optional).length;
-  const two = m.players.length === 2 && m.turn !== m.setter;
+  const two = S.picking === 'official' && m.players.length === 2 && m.turn !== m.setter;
   let say = 'It applies to everyone for this shake. Look over the cubes below first.';
   if (optional) say = 'You may pick a second one.';
   else if (two) say = `Pick ${required === 2 ? 1 : 2} of 2. With two players, the one who is not setting the Goal picks two.`;
@@ -610,6 +610,12 @@ function leave() {
 
 const face = (color, f) => cube({ id: `${color}${f}`, color, face: f });
 
+// "Elementary division, variations off"
+function tableRules({ division, picking }) {
+  const { name, choose } = DIVISIONS[division];
+  return `${name} division${choose.length ? `, variations ${{ one: 'one each', off: 'off', official: 'tournament' }[picking]}` : ''}`;
+}
+
 function home() {
   const d = homeDraft;
   const withName = (message) => () => {
@@ -643,14 +649,17 @@ function home() {
         h('h3', {}, 'Open tables'),
         tables.length
           ? h('ul', { class: 'tables' }, tables.map((t) => h('li', {},
-            h('span', {}, h('b', {}, t.players.join(' and ')), ` ${DIVISIONS[t.division].name} division, ${t.players.length} of ${MAX_PLAYERS} seats, ${t.relaxed ? 'relaxed' : 'tournament'} clock`),
+            h('span', {}, h('b', {}, t.players.join(' and ')), ` ${tableRules(t)}, ${t.players.length} of ${MAX_PLAYERS} seats, ${t.relaxed ? 'relaxed' : 'tournament'} clock`),
             button('Join', () => { d.code = t.code; join(); }, { 'aria-label': `Join ${t.players.join(' and ')}` }))))
           : h('p', { class: 'say' }, 'No open tables right now. Start one and others will see it here.')),
-      h('form', { class: 'create', onsubmit: (e) => { e.preventDefault(); withName(() => ({ type: 'create', open: d.open, rounds: d.rounds, relaxed: d.relaxed, division: d.division }))(); } },
+      h('form', { class: 'create', onsubmit: (e) => { e.preventDefault(); withName(() => ({ type: 'create', open: d.open, rounds: d.rounds, relaxed: d.relaxed, division: d.division, picking: d.picking }))(); } },
         h('h2', {}, 'Start a table'),
         h('label', { class: 'field' }, 'Division',
-          h('select', { 'data-key': 'division', onchange: (e) => { d.division = e.target.value; store.set('division', d.division); } },
+          h('select', { 'data-key': 'division', onchange: (e) => { d.division = e.target.value; store.set('division', d.division); render(); } },
             Object.entries(DIVISIONS).map(([id, v]) => h('option', { value: id, selected: d.division === id }, `${v.name}: ${v.note}`)))),
+        DIVISIONS[d.division].choose.length > 0 && h('label', { class: 'field' }, 'Variations',
+          h('select', { 'data-key': 'picking', onchange: (e) => { d.picking = e.target.value; store.set('picking', d.picking); } },
+            Object.entries(PICKING).map(([id, v]) => h('option', { value: id, selected: d.picking === id }, `${v.name}: ${v.note}`)))),
         h('label', { class: 'field' }, 'Goals set by each player',
           h('select', { 'data-key': 'rounds', onchange: (e) => { d.rounds = Number(e.target.value); } },
             [1, 2, 3].map((n) => h('option', { value: n, selected: d.rounds === n }, String(n))))),
@@ -682,7 +691,7 @@ function lobby() {
   return h('div', { class: 'lobby' },
     h('h1', {}, 'Table ', h('span', { class: 'code' }, S.code)),
     h('div', { class: 'sheet' },
-      h('p', {}, h('b', {}, `${DIVISIONS[S.division].name} division`), `, ${S.relaxed ? 'relaxed' : 'tournament'} clock`),
+      h('p', {}, h('b', {}, tableRules(S)), `, ${S.relaxed ? 'relaxed' : 'tournament'} clock`),
       h('p', { class: 'say' }, 'Send this link to one or two other players:'),
       h('div', { class: 'row' }, h('input', { class: 'link', readonly: true, value: link, 'aria-label': 'Table link', 'data-key': 'link', onfocus: (e) => e.target.select() }),
         button('Copy link', async () => {

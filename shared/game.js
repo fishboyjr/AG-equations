@@ -12,12 +12,13 @@ const must = (ok, message) => {
   if (!ok) throw new RuleError(message);
 };
 
-export function createMatch(players, { rounds = 2, timeScale = 1, division = 'basic' } = {}, now = Date.now(), random = Math.random) {
+export function createMatch(players, { rounds = 2, timeScale = 1, division = 'basic', picking = 'official' } = {}, now = Date.now(), random = Math.random) {
   must(players.length >= MIN_PLAYERS && players.length <= MAX_PLAYERS, `Equations needs ${MIN_PLAYERS} or ${MAX_PLAYERS} players.`);
   const g = {
     rev: 0,
     timeScale,
     division,
+    picking,
     players: players.map(({ id, name }) => ({ id, name, score: 0 })),
     totalShakes: rounds * players.length,
     shake: 0,
@@ -102,12 +103,13 @@ function startGoal(g, now) {
 // Everyone picks a variation, starting with the Goal-setter. With two players
 // the other one picks two. In Senior anyone may pick a second.
 function pickOrder(g) {
-  if (!DIVISIONS[g.division].choose.length) return [];
+  if (g.picking === 'off' || !DIVISIONS[g.division].choose.length) return [];
   const n = g.players.length;
   return Array.from({ length: n }, (_, i) => {
     const player = (g.setter + i) % n;
-    const second = n === 2 && i === 1 ? [{ player, optional: false }]
-      : g.division === 'senior' ? [{ player, optional: true }] : [];
+    const second = g.picking === 'one' ? []
+      : n === 2 && i === 1 ? [{ player, optional: false }]
+        : g.division === 'senior' ? [{ player, optional: true }] : [];
     return [{ player, optional: false }, ...second];
   }).flat();
 }
